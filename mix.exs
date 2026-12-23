@@ -77,6 +77,7 @@ defmodule AshKotlinMultiplatform.MixProject do
         ],
         Requests: [
           AshKotlinMultiplatform.Phoenix.Controller,
+          AshKotlinMultiplatform.Phoenix.Channel,
           AshKotlinMultiplatform.Rpc.Runner,
           AshKotlinMultiplatform.Rpc.Profile
         ]

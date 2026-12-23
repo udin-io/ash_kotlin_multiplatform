@@ -6,8 +6,9 @@ defmodule AshKotlinMultiplatform.Rpc.Runner do
   @moduledoc """
   Answers a request from the generated client, through `ash_rpc`.
 
-  `AshKotlinMultiplatform.Phoenix.Controller` calls it for HTTP. An app's own
-  channel module can call it too:
+  `AshKotlinMultiplatform.Phoenix.Controller` calls it for HTTP, and
+  `AshKotlinMultiplatform.Phoenix.Channel` for a channel. An app's own code can
+  call it too:
 
       AshKotlinMultiplatform.Rpc.Runner.run_action(:my_app, params,
         actor: socket.assigns.current_user,
@@ -147,6 +148,22 @@ defmodule AshKotlinMultiplatform.Rpc.Runner do
         fields: [],
         path: [],
         error_id: error_id
+      }
+    ])
+  end
+
+  @doc false
+  # The answer to a request with nobody logged in, over HTTP and over a channel.
+  @spec unauthorized() :: map()
+  def unauthorized do
+    AshRpc.failure_response(Profile, [
+      %{
+        type: "unauthorized",
+        message: "Authentication required",
+        short_message: "Unauthorized",
+        vars: %{},
+        fields: [],
+        path: []
       }
     ])
   end

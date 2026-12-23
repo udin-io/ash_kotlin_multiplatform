@@ -4,9 +4,10 @@
 
 defmodule AshKotlinMultiplatform.Test.LiveServer do
   @moduledoc """
-  A real Phoenix endpoint with the library's controller, for the live gate.
+  A real Phoenix endpoint with the library's controller and channel, for the live
+  gate and the channel tests.
 
-  The bearer token stands in for a login: `writer:some-org` is a writer of
+  The token stands in for a login: `writer:some-org` is a writer of
   `some-org`, `writer` is one in no org, and no token is nobody.
   """
 
@@ -58,9 +59,66 @@ defmodule AshKotlinMultiplatform.Test.LiveServer do
     end
   end
 
+  defmodule RpcChannel do
+    @moduledoc false
+    use Phoenix.Channel
+    use AshKotlinMultiplatform.Phoenix.Channel, otp_app: :ash_kotlin_multiplatform
+
+    @impl true
+    def join("rpc:" <> _, _payload, socket), do: {:ok, socket}
+
+    # An app's own events: raw bytes both ways, and events the server starts.
+    @impl true
+    def handle_in("reverse", {:binary, bytes}, socket) do
+      reversed = bytes |> :binary.bin_to_list() |> Enum.reverse() |> :binary.list_to_bin()
+      {:reply, {:ok, {:binary, reversed}}, socket}
+    end
+
+    def handle_in("announce", payload, socket) do
+      push(socket, "announced", payload)
+      push(socket, "announced_bytes", {:binary, <<1, 2, 3>>})
+      {:noreply, socket}
+    end
+  end
+
+  # An app that lets everyone in and leaves the decision to the policies. Its
+  # topic names the tenant, so an anonymous request has one too.
+  defmodule OpenChannel do
+    @moduledoc false
+    use Phoenix.Channel
+
+    use AshKotlinMultiplatform.Phoenix.Channel,
+      otp_app: :ash_kotlin_multiplatform,
+      require_auth: false
+
+    @impl true
+    def join("open:" <> org, _payload, socket), do: {:ok, assign(socket, :tenant, org)}
+  end
+
+  defmodule UserSocket do
+    @moduledoc false
+    use Phoenix.Socket
+
+    channel("rpc:*", RpcChannel)
+    channel("open:*", OpenChannel)
+
+    @impl true
+    def connect(params, socket, _connect_info) do
+      case Login.user(params["token"] || "") do
+        {:ok, user, org} -> {:ok, assign(socket, current_user: user, tenant: org)}
+        :error -> {:ok, socket}
+      end
+    end
+
+    @impl true
+    def id(_socket), do: nil
+  end
+
   defmodule Endpoint do
     @moduledoc false
     use Phoenix.Endpoint, otp_app: :ash_kotlin_multiplatform
+
+    socket("/socket", UserSocket, websocket: true, longpoll: false)
 
     plug(Plug.Parsers, parsers: [:json], json_decoder: Phoenix.json_library())
     plug(Router)
@@ -71,15 +129,27 @@ defmodule AshKotlinMultiplatform.Test.LiveServer do
   that port.
   """
   def start_link do
-    Application.put_env(:ash_kotlin_multiplatform, Endpoint,
+    configure(
       adapter: Bandit.PhoenixAdapter,
       http: [ip: {127, 0, 0, 1}, port: 0],
-      server: true,
-      secret_key_base: Base.encode64(:crypto.strong_rand_bytes(48))
+      server: true
     )
 
-    {:ok, _pid} = Endpoint.start_link()
+    {:ok, _pid} = Supervisor.start_link(children(), strategy: :one_for_one)
     {:ok, {_ip, port}} = Endpoint.server_info(:http)
     port
+  end
+
+  @doc "What the channel tests start: the endpoint without a port."
+  def children, do: [{Phoenix.PubSub, name: __MODULE__.PubSub}, Endpoint]
+
+  @doc "Writes the endpoint's config."
+  def configure(opts \\ []) do
+    base = [
+      pubsub_server: __MODULE__.PubSub,
+      secret_key_base: Base.encode64(:crypto.strong_rand_bytes(48))
+    ]
+
+    Application.put_env(:ash_kotlin_multiplatform, Endpoint, base ++ opts)
   end
 end
