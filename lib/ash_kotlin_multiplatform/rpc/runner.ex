@@ -301,7 +301,7 @@ defmodule AshKotlinMultiplatform.Rpc.Runner do
          :ok <- check_read_surface(rpc_action, filter, sort),
          {:ok, get_by} <- parse_get_by(params, rpc_action, resource, config),
          {:ok, {select, load, extraction_template}} <-
-           select_fields(resource, action, fields, config) do
+           select_fields(resource, action, fields, read_surface(config, rpc_action)) do
       {:ok,
        %Request{
          domain: domain,
@@ -728,6 +728,12 @@ defmodule AshKotlinMultiplatform.Rpc.Runner do
   defp attribute_selection(resource, config) do
     template = Enum.map(SharedResourceInfo.public_attributes(resource, config), & &1.name)
     {template, [], template}
+  end
+
+  # The core refuses a `filter` or `sort` on a relationship inside `fields` by
+  # these two keys, and allows both when they are absent.
+  defp read_surface(config, rpc_action) do
+    Map.merge(config, Map.take(rpc_action, [:enable_filter?, :enable_sort?]))
   end
 
   # `is_interop_resource?` is what stops a nested request walking out of the

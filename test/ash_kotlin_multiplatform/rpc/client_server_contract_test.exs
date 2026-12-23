@@ -67,7 +67,7 @@ defmodule AshKotlinMultiplatform.Rpc.ClientServerContractTest do
         run(%{"action" => "create_fault", "input" => %{"title" => "ab"}}),
         run(%{"action" => "list_authors", "fields" => ["nope"]}),
         ExUnit.CaptureLog.with_log(fn ->
-          run(%{"action" => "create_fault", "input" => %{"title" => "Fine", "zzqq" => 1}})
+          run(%{"action" => "fault_bad_vector"})
         end)
         |> elem(0)
       ]

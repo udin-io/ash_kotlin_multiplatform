@@ -87,17 +87,14 @@ defmodule AshKotlinMultiplatform.Rpc.RunnerManifestSourceTest do
     end
 
     test "a decorated read action marked get? returns one record, not a list" do
-      email = "tampered-read@example.com"
-      create_author("Tampered Read", email)
+      create_author("Tampered Read", "tampered-read@example.com")
 
       tamper(Test.Author, &tamper_by_name(&1, :actions, :read, fn a -> %{a | get?: true} end))
 
+      # No `filter`: a `get?` read refuses one. This test's process owns its ETS
+      # table, so its one author is the only row.
       assert %{"success" => true, "data" => author} =
-               run(%{
-                 "action" => "list_authors",
-                 "fields" => ["name"],
-                 "filter" => %{"email" => email}
-               })
+               run(%{"action" => "list_authors", "fields" => ["name"]})
 
       assert author == %{"name" => "Tampered Read"}
     end

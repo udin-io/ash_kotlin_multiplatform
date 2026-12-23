@@ -23,13 +23,29 @@ if Code.ensure_loaded?(Igniter) do
 
     @breaking_0_3_0_notice """
     ash_kotlin_multiplatform 0.3.0 changes the RPC error payload a client
-    reads.
+    reads. The app now needs Ash 3.42.1 and Elixir 1.17 or later.
 
       * `type` and `shortMessage` now come from the shared core error
         handling, not this library's own formatting. `validation_error`
         becomes `invalid_attribute`, and a message such as "Validation
         failed" becomes "required". The full before/after table is in
-        `CHANGELOG.md`'s Unreleased section.
+        `CHANGELOG.md` under 0.3.0.
+      * An unknown input key is `no_such_input`, and an unknown filter or
+        sort field is `no_such_field`. Each names the key.
+      * A `filter`, `sort` or `page` the action cannot use is refused with
+        `filter_not_supported`, `sort_not_supported` or
+        `pagination_not_supported`. The server ignored it before.
+      * An update or destroy the actor's policies hide the record from is
+        `forbidden`, and a destroy of a missing record is `not_found`.
+      * An enum or union class carries its resource's name: `TodoStatus`,
+        not `Status`. Generate the client again.
+      * `AshRpcError.vars` holds `JsonElement` values, not strings.
+      * A `first` or `list` aggregate over an embedded resource or a union
+        needs a field list.
+      * Some settings that did nothing now fail the build: a read-only option
+        on another action type, an argument name with `?` and no override, an
+        `argument_names` entry that names nothing, and two sources of one
+        Kotlin name.
       * A new `result_unavailable` type covers a result that ran but could
         not be sent to the client.
       * An app configured `output_field_formatter :snake_case` now gets

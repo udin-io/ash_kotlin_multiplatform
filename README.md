@@ -30,12 +30,12 @@ there rather than here if you are joining the project.
 - **Kotlin Multiplatform** support (JVM, iOS, JS, Native)
 - **Type-safe filtering** with generated filter types
 - **Pagination support** for offset and keyset pagination
-- **Validation** with optional javax.validation annotations
+- **Validation** of an action's input without running it
 
 ## Requirements
 
-- Elixir 1.15+
-- Ash 3.7+
+- Elixir 1.17+
+- Ash 3.42.1+
 - Kotlin 1.9+ (for generated code)
 - Ktor 2.0+ (for HTTP client)
 - kotlinx.serialization 1.6+ (for JSON)
@@ -47,7 +47,7 @@ Add `ash_kotlin_multiplatform` to your dependencies in `mix.exs`:
 ```elixir
 def deps do
   [
-    {:ash_kotlin_multiplatform, "~> 0.2.0"}
+    {:ash_kotlin_multiplatform, "~> 0.3.0"}
   ]
 end
 ```
@@ -444,8 +444,8 @@ kotlin_rpc do
     end
 
     # Drop `filter` and `sort` from the generated config. The server refuses
-    # them too, so a stale client is told rather than quietly handed the
-    # unfiltered table.
+    # them too, on the action and on a relationship inside `fields`, so a
+    # stale client is told rather than quietly handed the unfiltered table.
     rpc_action :recent_items, :recent do
       enable_filter? false
       enable_sort? false
@@ -491,8 +491,10 @@ TypeScript client reads:
 ```
 
 An error the protocol does not recognise (a string or term an action returns,
-a raise, a throw, an exit, an unknown input key) reaches the client as
-"Something went wrong", and its detail goes to the server log. `errorId` joins
+a raise, a throw, an exit) reaches the client as
+"Something went wrong", and its detail goes to the server log. A key the
+request misspells is named: `no_such_input` for an input, `no_such_field` for a
+filter or sort field. `errorId` joins
 the two when the client got `internal_error`. An error about the request
 itself (an unknown field, a getBy check) passes through the same handlers,
 except `action_not_found` and a missing `action`, which name no domain.

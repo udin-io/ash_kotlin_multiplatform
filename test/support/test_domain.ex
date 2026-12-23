@@ -39,6 +39,13 @@ defmodule AshKotlinMultiplatform.Test.Domain do
         identities [:unique_email]
       end
 
+      # Both read-surface switches off, over a resource with a to-many
+      # relationship, so a nested `filter` or `sort` has somewhere to go.
+      rpc_action :list_authors_plain, :read do
+        enable_filter? false
+        enable_sort? false
+      end
+
       rpc_action :get_author, :by_id
       rpc_action :keyset_authors, :keyset_paged
 
