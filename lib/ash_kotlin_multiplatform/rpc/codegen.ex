@@ -14,7 +14,6 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen do
   - Input types for actions
   - `RpcResult<T>`, the wrapper every RPC function returns
   - `AshPage<T>`, what a read's `data` decodes into
-  - `AshMetadata<T, M>`, what a mutation with exposed metadata returns
   - Metadata types for action metadata
   - RPC functions (both functional and object-oriented styles)
   - Validation functions (if enabled)
@@ -141,8 +140,6 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen do
         non_empty_or_nil(validation_types, "// Validation Types"),
         # The page a read returns
         "// Pagination Types\n#{PaginationTypes.generate_page_type()}",
-        # The envelope a mutation with exposed metadata returns
-        "// Metadata Envelope\n#{MetadataTypes.generate_metadata_envelope_type()}",
         # Metadata types
         non_empty_or_nil(metadata_types, "// Metadata Types"),
         # Input types for actions
@@ -295,9 +292,7 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen do
           {"built-in (KotlinStatic.generate_generic_result_types/0)",
            KotlinStatic.generate_generic_result_types()},
           {"built-in (PaginationTypes.generate_page_type/0)",
-           PaginationTypes.generate_page_type()},
-          {"built-in (MetadataTypes.generate_metadata_envelope_type/0)",
-           MetadataTypes.generate_metadata_envelope_type()}
+           PaginationTypes.generate_page_type()}
         ]
 
     validation_type_fragments =

@@ -16,7 +16,7 @@ defmodule Mix.Tasks.AshKotlinMultiplatform.InstallTest do
   # with `Application.put_all_env/1` for the length of the task
   # (`deps/igniter/lib/igniter.ex:1697`), restoring it after. Inside that window
   # every other test reads `:ash_kotlin_multiplatform, :manifest` as the test
-  # project's module. `Rpc.Pipeline.request_config/0` then calls
+  # project's module. `Manifest.manifest/0` then calls
   # `persisted(:manifest)` on it and raises "is not a Spark DSL module" (#108).
   # Application env is VM-global with no per-process scope, so no setup/on_exit
   # pairing closes the window — only not running beside a reader does.

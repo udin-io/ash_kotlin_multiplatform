@@ -9,8 +9,7 @@ if Code.ensure_loaded?(Igniter) do
     @moduledoc """
     #{@shortdoc}
 
-    Writes the two things stage 3 of `ash_introspection` issue 23 needs and
-    nothing else:
+    Writes the two things code generation and requests need, and nothing else:
 
       * `MyApp.AshKotlinMultiplatformManifest`, a
         `AshKotlinMultiplatform.Manifest` module scoped to the app's `otp_app`.

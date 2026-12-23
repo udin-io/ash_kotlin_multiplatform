@@ -4,29 +4,27 @@
 
 defmodule AshKotlinMultiplatform.Rpc.RunnerRequestErrorTest do
   @moduledoc """
-  A request the runner refuses before any action runs gets the shared core's
-  wording, and the suggestion that goes with it (#28).
+  A request refused before any action runs names what the client sent, and
+  nothing else: no hint about the server, no suggestion (#28).
   """
   use ExUnit.Case, async: true
 
-  alias AshKotlinMultiplatform.Rpc.Runner
+  import AshKotlinMultiplatform.Test.Requests
 
-  test "an unknown action names itself and says what to check" do
+  test "an unknown action names itself" do
     assert %{"success" => false, "errors" => [error]} = run(%{"action" => "no_such_action"})
 
     assert error["type"] == "action_not_found"
-    assert error["message"] == "RPC action no_such_action not found"
+    assert text(error) == "RPC action no_such_action not found"
     assert error["vars"] == %{"actionName" => "no_such_action"}
-
-    assert error["details"]["suggestion"] ==
-             "Check that the action is properly configured in your domain's rpc block"
+    assert error["details"] == %{}
   end
 
   test "a request with no action names the missing parameter" do
     assert %{"success" => false, "errors" => [error]} = run(%{})
 
     assert error["type"] == "missing_required_parameter"
-    assert error["message"] == "Required parameter action is missing or empty"
+    assert text(error) == "Required parameter action is missing or empty"
     assert error["shortMessage"] == "Missing required parameter"
   end
 
@@ -44,7 +42,7 @@ defmodule AshKotlinMultiplatform.Rpc.RunnerRequestErrorTest do
 
     assert error["type"] == "invalid_identity"
 
-    assert error["message"] ==
+    assert text(error) ==
              "Identity fields do not match any configured identity. Provided: [nope], expected: [id]"
   end
 
@@ -55,7 +53,7 @@ defmodule AshKotlinMultiplatform.Rpc.RunnerRequestErrorTest do
       refute Jason.encode!(response) =~ "AshKotlinMultiplatform"
       assert %{"success" => false, "errors" => [error]} = response
       assert error["type"] == "unknown_field"
-      assert error["message"] == "Unknown field nope"
+      assert text(error) == "Unknown field nope"
       refute Map.has_key?(error["vars"], "resource")
     end
 
@@ -74,13 +72,13 @@ defmodule AshKotlinMultiplatform.Rpc.RunnerRequestErrorTest do
 
       refute Jason.encode!(response) =~ "Ash.Type"
       assert %{"success" => false, "errors" => [error]} = response
-      assert error["message"] == "Cannot select fields from primitive type string"
+      assert text(error) == "Cannot select fields from primitive type String"
     end
   end
 
   describe "a non-map page" do
     test "a string names the parameter instead of crashing" do
-      response = run(%{"action" => "list_authors", "page" => "a string"})
+      response = run(%{"action" => "list_authors", "page" => "a string", "fields" => ["id"]})
 
       assert %{"success" => false, "errors" => [error]} = response
       assert error["type"] == "invalid_pagination"
@@ -90,7 +88,7 @@ defmodule AshKotlinMultiplatform.Rpc.RunnerRequestErrorTest do
     end
 
     test "a list names the parameter instead of crashing" do
-      response = run(%{"action" => "list_authors", "page" => [1, 2, 3]})
+      response = run(%{"action" => "list_authors", "page" => [1, 2, 3], "fields" => ["id"]})
 
       assert %{"success" => false, "errors" => [error]} = response
       assert error["type"] == "invalid_pagination"
@@ -100,13 +98,14 @@ defmodule AshKotlinMultiplatform.Rpc.RunnerRequestErrorTest do
     end
 
     test "a valid page map still paginates" do
-      assert %{"success" => true} = run(%{"action" => "list_authors", "page" => %{"limit" => 1}})
+      assert %{"success" => true} =
+               run(%{"action" => "list_authors", "page" => %{"limit" => 1}, "fields" => ["id"]})
     end
 
     test "logs nothing: a client mistake is stated once, not a server secret" do
       log =
         ExUnit.CaptureLog.capture_log(fn ->
-          run(%{"action" => "list_authors", "page" => "a string"})
+          run(%{"action" => "list_authors", "page" => "a string", "fields" => ["id"]})
         end)
 
       assert log == ""
@@ -126,10 +125,7 @@ defmodule AshKotlinMultiplatform.Rpc.RunnerRequestErrorTest do
 
     test "a string names the parameter instead of crashing, via validate_action" do
       response =
-        Runner.validate_action(:ash_kotlin_multiplatform, %{
-          "action" => "create_author",
-          "input" => "a string"
-        })
+        validate(%{"action" => "create_author", "input" => "a string"})
 
       assert %{"success" => false, "errors" => [error]} = response
       assert error["type"] == "invalid_input_format"
@@ -141,7 +137,7 @@ defmodule AshKotlinMultiplatform.Rpc.RunnerRequestErrorTest do
       assert %{"success" => false, "errors" => [error]} = run(%{"action" => "create_author"})
 
       assert error["type"] == "required"
-      assert error["field"] == "name"
+      assert error["fields"] == ["name"]
     end
 
     test "logs nothing: a client mistake is stated once, not a server secret" do
@@ -154,5 +150,31 @@ defmodule AshKotlinMultiplatform.Rpc.RunnerRequestErrorTest do
     end
   end
 
-  defp run(params), do: Runner.run_action(:ash_kotlin_multiplatform, params)
+  # A body is JSON of any shape. None of it may raise, and none may look like an
+  # action that ran.
+  test "a request of the wrong shape is refused, whatever the shape" do
+    junk = [nil, true, 7, "text", [], [1], %{}, %{"a" => %{"b" => [nil]}}]
+    keys = ~w(action input fields identity getBy filter sort page metadataFields)
+    actions = ~w(list_authors create_author destroy_author fetch_author fault_return_string)
+
+    requests =
+      junk ++
+        for action <- actions,
+            key <- keys,
+            value <- junk,
+            do: Map.merge(%{"action" => action, "fields" => ["id"]}, %{key => value})
+
+    ExUnit.CaptureLog.capture_log(fn ->
+      for request <- requests, call <- [&run/1, &validate/1] do
+        case call.(request) do
+          %{"success" => true} ->
+            :ok
+
+          %{"success" => false, "errors" => [_ | _] = errors} ->
+            types = Enum.map(errors, & &1["type"])
+            refute "result_unavailable" in types, inspect(request)
+        end
+      end
+    end)
+  end
 end

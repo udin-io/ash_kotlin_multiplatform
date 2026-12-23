@@ -105,13 +105,6 @@ defmodule AshKotlinMultiplatform.Rpc.MappingSourceTest do
   end
 
   describe "entrypoints" do
-    test "there is one for each rpc_action, under the name a client sends" do
-      names = Test.Manifest |> Manifest.manifest() |> AshRpc.Manifest.entrypoint_lookup()
-
-      assert Enum.sort(Map.keys(names)) ==
-               Enum.sort(Map.keys(Manifest.rpc_action_lookup(Test.Manifest)))
-    end
-
     test "each names its domain, resource and action" do
       assert %{domain: Test.Domain, resource: Test.Author, action: :sign_up} =
                entrypoint("sign_up_author")

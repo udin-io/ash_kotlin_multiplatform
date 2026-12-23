@@ -4,9 +4,8 @@
 
 defmodule AshKotlinMultiplatform.Test.Fault.RefuseByPolicy do
   @moduledoc false
-  # No SAT solver is in deps, so `Ash.Policy.Authorizer` cannot run here. The
-  # preparation adds the error a refusing policy produces, built the same way,
-  # so `policy_breakdown?` follows `config :ash, :policies`.
+  # Adds the error a refusing policy produces, with an actor in it, so a test can
+  # look for that actor in the answer. `Test.Note` has real policies.
   use Ash.Resource.Preparation
 
   @impl true
@@ -44,9 +43,9 @@ defmodule AshKotlinMultiplatform.Test.Fault do
     type_name("Fault")
   end
 
-  # The resource-level hook `AshIntrospection.Rpc.Errors` calls on every error
+  # The resource-level hook `ash_rpc` calls on every error
   # from this resource. It relabels only when the caller's context asks, so
-  # every other test here sees the core's own wording.
+  # every other test here sees `ash_rpc`'s own wording.
   def handle_rpc_error(error, %{relabel_errors: label}), do: %{error | short_message: label}
   def handle_rpc_error(error, _context), do: error
 
@@ -76,6 +75,12 @@ defmodule AshKotlinMultiplatform.Test.Fault do
     create :create_exiting do
       accept [:title]
       change fn _changeset, _context -> exit({:timeout, "db password=hunter2"}) end
+    end
+
+    # Ash does not wrap what this raises, and the action has not run.
+    action :raise_in_validation, :string do
+      validate fn _input, _context -> raise "db password=hunter2" end
+      run fn _input, _context -> {:ok, "ran"} end
     end
 
     read :refused do

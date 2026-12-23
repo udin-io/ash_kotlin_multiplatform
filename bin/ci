@@ -1,0 +1,40 @@
+#!/bin/bash
+# SPDX-FileCopyrightText: 2025 ash_kotlin_multiplatform contributors
+#
+# SPDX-License-Identifier: MIT
+
+# The commands CI runs, in CI's order. Usage: bin/ci [elixir|kotlin]; with no
+# argument it runs both. The Kotlin part needs Gradle 9.7 and a JDK 21.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export MIX_ENV=test
+
+part="${1:-all}"
+case "$part" in all|elixir|kotlin) ;; *) echo "usage: bin/ci [elixir|kotlin]" >&2; exit 2;; esac
+
+step() { printf '\n== %s\n' "$*"; "$@"; }
+
+step elixir --version
+step mix hex.info
+step mix deps.get
+step mix compile --warnings-as-errors
+
+if [ "$part" != kotlin ]; then
+  step mix format --check-formatted
+  step mix test
+  step mix hex.audit
+  step mix deps.audit
+fi
+
+if [ "$part" != elixir ]; then
+  # Hands the generated Kotlin to a real compiler (`gradle compileKotlin`),
+  # decodes real responses with it (`gradle run`), then calls a running server
+  # with it. kotlinc has no opinion about what a server sends or accepts, so each
+  # step catches what the one before it cannot.
+  step mix ash_kotlin_multiplatform.gen_kotlin_fixture
+  step mix ash_kotlin_multiplatform.gen_roundtrip_fixture
+  (cd test/fixtures/kotlin_compile && step gradle compileKotlin run --console=plain)
+  step mix ash_kotlin_multiplatform.live_roundtrip
+fi
+
+printf '\nbin/ci %s passed\n' "$part"

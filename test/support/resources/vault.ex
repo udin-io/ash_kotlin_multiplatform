@@ -7,8 +7,8 @@ defmodule AshKotlinMultiplatform.Test.Vault do
   A domain resource no `kotlin_rpc` block names, reached only through the
   private `Event.vault` relationship.
 
-  `VaultSeal` is embedded here and nowhere else, so it reaches the manifest only
-  if `BuildManifest` compiles this module before Ash's reachability walk runs.
+  `VaultSeal` is embedded here and nowhere else, so no request can reach it and
+  the generated file declares no class for it.
   """
   use Ash.Resource, domain: AshKotlinMultiplatform.Test.Domain
 

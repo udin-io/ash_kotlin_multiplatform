@@ -34,7 +34,7 @@ defmodule AshKotlinMultiplatform.Test.Event do
 
   relationships do
     # Private, and to a resource no `kotlin_rpc` block names: the only route to
-    # `Vault` and the `VaultSeal` embedded in it (#84).
+    # `Vault` and the `VaultSeal` embedded in it.
     belongs_to :vault, AshKotlinMultiplatform.Test.Vault do
       public? false
     end

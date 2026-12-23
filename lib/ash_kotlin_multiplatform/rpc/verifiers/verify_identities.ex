@@ -26,10 +26,9 @@ defmodule AshKotlinMultiplatform.Rpc.Verifiers.VerifyIdentities do
 
   `get?`, `not_found_error?`, `enable_filter?` and `enable_sort?` are all
   documented "Read actions only" and get the same refusal (#79). `get?` on a
-  non-read was a silent decode mismatch: `ConfigBuilder`'s `is_get_action` and
-  `Runner.apply_get?/2` both match a read only, so the generated Kotlin was
-  shaped as a single-record call against a server that still returned the
-  list or the written record. `not_found_error?`, `enable_filter?` and
+  non-read was a silent decode mismatch: the generated Kotlin was shaped as a
+  single-record call against a server that still returned the list or the
+  written record. `not_found_error?`, `enable_filter?` and
   `enable_sort?` have no reader at all on a non-read — they only ever
   mattered to a `get?` read or a list read — so a value set there did nothing,
   the same gap under a different option.

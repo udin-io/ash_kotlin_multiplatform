@@ -33,52 +33,9 @@ defmodule AshKotlinMultiplatform.Resource.Info do
   end
 
   @doc """
-  Alias for kotlin_multiplatform_field_names/1 for compatibility with shared modules.
-  """
-  def kotlin_field_names(resource) do
-    kotlin_multiplatform_field_names(resource)
-  end
-
-  @doc """
-  Resolves a client field name to the internal field name.
-
-  A string is looked up against the `field_names` mapping and answers the
-  internal name, or `nil` when the resource declares no such override.
-
-  An atom passes through unchanged, because an atom is already an internal
-  name. That is the contract the field selector expects, and it calls
-  this twice per field: once with the client string, then again with whatever
-  the first call returned. Answering `nil` to the second call made a mapped
-  field unselectable: `"addressLine1"` resolved to `:address_line_1` and then
-  back to `nil`, and the request failed with `unknown_field` naming no field at
-  all (#71).
-
-  Existence is not checked here. An unmapped atom is returned as given and the
-  caller rejects it against the resource, which is what the shared default does.
-  """
-  def get_original_field_name(_resource, client_field_name) when is_atom(client_field_name),
-    do: client_field_name
-
-  def get_original_field_name(resource, client_field_name) do
-    field_names = kotlin_multiplatform_field_names(resource)
-
-    # Build reverse map: client_name -> internal_name
-    Enum.find_value(field_names, fn {internal_name, client_name} ->
-      if to_string(client_name) == to_string(client_field_name) do
-        internal_name
-      end
-    end)
-  end
-
-  @doc """
   The name a field takes on the wire, as a string.
 
-  One answer for both directions of the contract: the key
-  `AshKotlinMultiplatform.Rpc.Pipeline` writes into a response, and the key
-  `AshKotlinMultiplatform.Codegen.ResourceSchemas` generates Kotlin to read.
-  They were computed separately and disagreed — codegen camelized the attribute
-  name and never read `field_names` at all — which is why the option was
-  documented and dead on both sides (#71).
+  The generated client reads a name from the manifest, which takes it from here.
 
   A `field_names` override wins and is used verbatim, never re-formatted: the
   override *is* the client's chosen name, so `output_field_formatter
@@ -95,25 +52,6 @@ defmodule AshKotlinMultiplatform.Resource.Info do
       nil -> AshRpc.FieldFormatter.format_field_name(field_name, formatter)
       override -> to_string(override)
     end
-  end
-
-  @doc """
-  The argument a client name stands for on `action_name`, or `nil` when no
-  `argument_names` override of that action is `client_name`.
-  """
-  @spec original_argument_name(module(), atom(), String.t()) :: atom() | nil
-  def original_argument_name(resource, action_name, client_name) do
-    resource
-    |> argument_overrides(action_name)
-    |> Enum.find_value(fn {argument, override} ->
-      if to_string(override) == client_name, do: argument
-    end)
-  end
-
-  defp argument_overrides(resource, action_name) do
-    resource
-    |> kotlin_multiplatform_argument_names()
-    |> Keyword.get(action_name, [])
   end
 
   @doc """
@@ -230,8 +168,8 @@ defmodule AshKotlinMultiplatform.Resource.Info do
   them all name that resource. `Book.summarize` returns `Summary` and
   `Book.sample_author` returns `Author`, never `Book`.
 
-  Codegen names the Kotlin class from this (#87), and `Rpc.Runner` takes the
-  default fields of a request with no `fields` from it (#88). Returns `nil`
+  Codegen names the Kotlin class from this (#87), and takes the config's default
+  `fields` from it (#88). Returns `nil`
   for a read, create, update or destroy: those return the resource that owns
   them, which the action struct does not carry.
   """

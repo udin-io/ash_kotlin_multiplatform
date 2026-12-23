@@ -11,6 +11,7 @@ defmodule AshKotlinMultiplatform.Test.Domain do
     resource AshKotlinMultiplatform.Test.Book
     resource AshKotlinMultiplatform.Test.Event
     resource AshKotlinMultiplatform.Test.Fault
+    resource AshKotlinMultiplatform.Test.Note
     resource AshKotlinMultiplatform.Test.Secret
     resource AshKotlinMultiplatform.Test.Todo
     resource AshKotlinMultiplatform.Test.User
@@ -144,12 +145,29 @@ defmodule AshKotlinMultiplatform.Test.Domain do
       rpc_action :fault_return_string, :return_string
       rpc_action :fault_return_term, :return_term
       rpc_action :fault_raise, :raise
+      rpc_action :fault_raise_in_validation, :raise_in_validation
       rpc_action :fault_exit, :exit
       rpc_action :fault_throw, :throw
       rpc_action :fault_hidden_value, :hidden_value
       rpc_action :fault_struct_in_vars, :struct_in_vars
       rpc_action :fault_bad_vector, :bad_vector
       rpc_action :fault_unencodable, :unencodable
+    end
+
+    # Policies, a tenant and a field policy, for every test of who may do what
+    # and for the live gate (#152).
+    resource AshKotlinMultiplatform.Test.Note do
+      rpc_action :list_notes, :read
+
+      rpc_action :get_note, :read do
+        get_by [:id]
+      end
+
+      rpc_action :create_note, :create
+      rpc_action :update_note, :update
+      rpc_action :delete_note, :destroy
+      rpc_action :delete_note_raising, :destroy_raising
+      rpc_action :count_notes, :count_notes
     end
 
     resource AshKotlinMultiplatform.Test.Todo do

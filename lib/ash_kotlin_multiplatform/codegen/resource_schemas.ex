@@ -183,9 +183,9 @@ defmodule AshKotlinMultiplatform.Codegen.ResourceSchemas do
   # emitting `List<Secret>` for it made every generated file fail to compile with
   # "Unresolved reference 'Secret'" (#44).
   #
-  # Dropping the field is what the server already does. `AshKotlinMultiplatform.Rpc.Runner`
-  # hands `FieldSelector` an `is_interop_resource?` gate, so a nested request into
-  # `Author.secrets` comes back `unknown_field`. Generating the missing class instead
+  # Dropping the field is what the server already does: `Rpc.MappingSource` calls
+  # that resource not exposed, so a nested request into `Author.secrets` comes back
+  # `unknown_field`. Generating the missing class instead
   # would publish a resource the DSL deliberately withheld.
   defp generate_relationship_fields(resource, emitted_resources) do
     emitted = MapSet.new(emitted_resources)
@@ -356,7 +356,7 @@ defmodule AshKotlinMultiplatform.Codegen.ResourceSchemas do
 
     %{
       class_name: name |> Atom.to_string() |> Case.snake_to_pascal_case(),
-      client_name: client_name(name),
+      client_name: ClientNames.wire(name),
       wrapped?: field_specs == [],
       properties: union_properties(type, constraints, field_specs)
     }
@@ -450,18 +450,11 @@ defmodule AshKotlinMultiplatform.Codegen.ResourceSchemas do
 
       kotlin_type = if allow_nil, do: "#{kotlin_type}?", else: kotlin_type
       default = if allow_nil, do: " = null", else: ""
-      {serial_name, property} = field_name |> client_name() |> ClientNames.property()
+      {serial_name, property} = field_name |> ClientNames.wire() |> ClientNames.property()
 
       "#{serial_name}val #{property}: #{kotlin_type}#{default}"
     end)
     |> Enum.join(",\n            ")
-  end
-
-  defp client_name(name) do
-    AshRpc.FieldFormatter.format_field_name(
-      name,
-      AshKotlinMultiplatform.output_field_formatter()
-    )
   end
 
   defp untyped_map_type do

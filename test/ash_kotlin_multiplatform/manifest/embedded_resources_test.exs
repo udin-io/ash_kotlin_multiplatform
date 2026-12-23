@@ -17,7 +17,7 @@ defmodule AshKotlinMultiplatform.Manifest.EmbeddedResourcesTest do
   # later: that is the release whose reachability walk follows an aggregate's
   # embedded type (ash-project/ash#2950), and `mix.exs` holds the floor there
   # (#100).
-  test "lists every embedded resource in manifest.types, sorted by module" do
+  test "lists every embedded resource a public field reaches, sorted by module" do
     assert Manifest.embedded_resources(Test.Manifest) == [
              Test.BookMeta,
              Test.Cover,
@@ -27,8 +27,7 @@ defmodule AshKotlinMultiplatform.Manifest.EmbeddedResourcesTest do
              Test.Stamp,
              Test.Summary,
              Test.SummaryOpts,
-             Test.UnionNote,
-             Test.VaultSeal
+             Test.UnionNote
            ]
   end
 
@@ -42,7 +41,7 @@ defmodule AshKotlinMultiplatform.Manifest.EmbeddedResourcesTest do
     test "lists every kotlin_rpc resource and every embedded resource, sorted" do
       assert Manifest.published_resources(Test.Manifest) ==
                Enum.sort(
-                 [Test.Author, Test.Book, Test.Event, Test.Fault, Test.Todo, Test.User] ++
+                 [Test.Author, Test.Book, Test.Event, Test.Fault, Test.Note, Test.Todo, Test.User] ++
                    Manifest.embedded_resources(Test.Manifest)
                )
     end

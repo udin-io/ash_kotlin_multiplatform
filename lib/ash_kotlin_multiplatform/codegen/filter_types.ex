@@ -137,84 +137,77 @@ defmodule AshKotlinMultiplatform.Codegen.FilterTypes do
     """
     @Serializable
     data class StringFilter(
-        val eq: String? = null,
-        val notEq: String? = null,
-        @SerialName("in")
-        val inValues: List<String>? = null
+        #{operator("eq", :eq)}val eq: String? = null,
+        #{operator("notEq", :not_eq)}val notEq: String? = null,
+        #{operator("inValues", :in)}val inValues: List<String>? = null
     )
 
     @Serializable
     data class IntFilter(
-        val eq: Int? = null,
-        val notEq: Int? = null,
-        val greaterThan: Int? = null,
-        val greaterThanOrEqual: Int? = null,
-        val lessThan: Int? = null,
-        val lessThanOrEqual: Int? = null,
-        @SerialName("in")
-        val inValues: List<Int>? = null
+        #{operator("eq", :eq)}val eq: Int? = null,
+        #{operator("notEq", :not_eq)}val notEq: Int? = null,
+        #{operator("greaterThan", :greater_than)}val greaterThan: Int? = null,
+        #{operator("greaterThanOrEqual", :greater_than_or_equal)}val greaterThanOrEqual: Int? = null,
+        #{operator("lessThan", :less_than)}val lessThan: Int? = null,
+        #{operator("lessThanOrEqual", :less_than_or_equal)}val lessThanOrEqual: Int? = null,
+        #{operator("inValues", :in)}val inValues: List<Int>? = null
     )
 
     @Serializable
     data class DoubleFilter(
-        val eq: Double? = null,
-        val notEq: Double? = null,
-        val greaterThan: Double? = null,
-        val greaterThanOrEqual: Double? = null,
-        val lessThan: Double? = null,
-        val lessThanOrEqual: Double? = null,
-        @SerialName("in")
-        val inValues: List<Double>? = null
+        #{operator("eq", :eq)}val eq: Double? = null,
+        #{operator("notEq", :not_eq)}val notEq: Double? = null,
+        #{operator("greaterThan", :greater_than)}val greaterThan: Double? = null,
+        #{operator("greaterThanOrEqual", :greater_than_or_equal)}val greaterThanOrEqual: Double? = null,
+        #{operator("lessThan", :less_than)}val lessThan: Double? = null,
+        #{operator("lessThanOrEqual", :less_than_or_equal)}val lessThanOrEqual: Double? = null,
+        #{operator("inValues", :in)}val inValues: List<Double>? = null
     )
 
     @Serializable
     data class BooleanFilter(
-        val eq: Boolean? = null,
-        val notEq: Boolean? = null
+        #{operator("eq", :eq)}val eq: Boolean? = null,
+        #{operator("notEq", :not_eq)}val notEq: Boolean? = null
     )
 
     @Serializable
     data class UuidFilter(
-        val eq: String? = null,
-        val notEq: String? = null,
-        @SerialName("in")
-        val inValues: List<String>? = null
+        #{operator("eq", :eq)}val eq: String? = null,
+        #{operator("notEq", :not_eq)}val notEq: String? = null,
+        #{operator("inValues", :in)}val inValues: List<String>? = null
     )
 
     @Serializable
     data class DateFilter(
-        val eq: #{date_type}? = null,
-        val notEq: #{date_type}? = null,
-        val greaterThan: #{date_type}? = null,
-        val greaterThanOrEqual: #{date_type}? = null,
-        val lessThan: #{date_type}? = null,
-        val lessThanOrEqual: #{date_type}? = null,
-        @SerialName("in")
-        val inValues: List<#{date_type}>? = null
+        #{operator("eq", :eq)}val eq: #{date_type}? = null,
+        #{operator("notEq", :not_eq)}val notEq: #{date_type}? = null,
+        #{operator("greaterThan", :greater_than)}val greaterThan: #{date_type}? = null,
+        #{operator("greaterThanOrEqual", :greater_than_or_equal)}val greaterThanOrEqual: #{date_type}? = null,
+        #{operator("lessThan", :less_than)}val lessThan: #{date_type}? = null,
+        #{operator("lessThanOrEqual", :less_than_or_equal)}val lessThanOrEqual: #{date_type}? = null,
+        #{operator("inValues", :in)}val inValues: List<#{date_type}>? = null
     )
 
     @Serializable
     data class InstantFilter(
-        val eq: #{instant_type}? = null,
-        val notEq: #{instant_type}? = null,
-        val greaterThan: #{instant_type}? = null,
-        val greaterThanOrEqual: #{instant_type}? = null,
-        val lessThan: #{instant_type}? = null,
-        val lessThanOrEqual: #{instant_type}? = null,
-        @SerialName("in")
-        val inValues: List<#{instant_type}>? = null
+        #{operator("eq", :eq)}val eq: #{instant_type}? = null,
+        #{operator("notEq", :not_eq)}val notEq: #{instant_type}? = null,
+        #{operator("greaterThan", :greater_than)}val greaterThan: #{instant_type}? = null,
+        #{operator("greaterThanOrEqual", :greater_than_or_equal)}val greaterThanOrEqual: #{instant_type}? = null,
+        #{operator("lessThan", :less_than)}val lessThan: #{instant_type}? = null,
+        #{operator("lessThanOrEqual", :less_than_or_equal)}val lessThanOrEqual: #{instant_type}? = null,
+        #{operator("inValues", :in)}val inValues: List<#{instant_type}>? = null
     )
 
     @Serializable
     data class DecimalFilter(
-        val eq: String? = null,
-        val notEq: String? = null,
-        val greaterThan: String? = null,
-        val greaterThanOrEqual: String? = null,
-        val lessThan: String? = null,
-        val lessThanOrEqual: String? = null,
-        @SerialName("in")
-        val inValues: List<String>? = null
+        #{operator("eq", :eq)}val eq: String? = null,
+        #{operator("notEq", :not_eq)}val notEq: String? = null,
+        #{operator("greaterThan", :greater_than)}val greaterThan: String? = null,
+        #{operator("greaterThanOrEqual", :greater_than_or_equal)}val greaterThanOrEqual: String? = null,
+        #{operator("lessThan", :less_than)}val lessThan: String? = null,
+        #{operator("lessThanOrEqual", :less_than_or_equal)}val lessThanOrEqual: String? = null,
+        #{operator("inValues", :in)}val inValues: List<String>? = null
     )
     """
     |> String.trim()
@@ -257,11 +250,13 @@ defmodule AshKotlinMultiplatform.Codegen.FilterTypes do
 
   defp generate_logical_operators(filter_type_name) do
     [
-      "val and: List<#{filter_type_name}>? = null",
-      "val or: List<#{filter_type_name}>? = null",
-      "val not: List<#{filter_type_name}>? = null"
+      "#{operator("and", :and)}val and: List<#{filter_type_name}>? = null",
+      "#{operator("or", :or)}val or: List<#{filter_type_name}>? = null",
+      "#{operator("not", :not)}val not: List<#{filter_type_name}>? = null"
     ]
   end
+
+  defp operator(property, name), do: ClientNames.serial_name(property, name)
 
   defp generate_attribute_filters(resource) do
     attrs =

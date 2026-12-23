@@ -16,10 +16,9 @@ defmodule AshKotlinMultiplatform.Rpc.RunnerErrorRedactionTest do
   """
   use ExUnit.Case, async: false
 
+  import AshKotlinMultiplatform.Test.Requests
   import ExUnit.CaptureLog
 
-  alias AshKotlinMultiplatform.Manifest
-  alias AshKotlinMultiplatform.Manifest.Entrypoints
   alias AshKotlinMultiplatform.Rpc.Runner
   alias AshKotlinMultiplatform.Test
 
@@ -55,21 +54,20 @@ defmodule AshKotlinMultiplatform.Rpc.RunnerErrorRedactionTest do
   end
 
   describe "an action that returns an error" do
-    test "a string becomes unknown_error, and the string stays on the server" do
+    test "a string becomes internal_error, and the string stays on the server" do
       {response, log} = with_log(fn -> run(%{"action" => "fault_return_string"}) end)
 
       refute Jason.encode!(response) =~ "10.0.0.5"
       assert %{"success" => false, "errors" => [error]} = response
-      assert error["type"] == "unknown_error"
-      assert error["message"] == "Something went wrong"
+      assert_internal_error(error, log)
       assert log =~ "10.0.0.5"
     end
 
-    test "a term becomes unknown_error, and its contents stay on the server" do
+    test "a term becomes internal_error, and its contents stay on the server" do
       {response, log} = with_log(fn -> run(%{"action" => "fault_return_term"}) end)
 
       refute Jason.encode!(response) =~ "sk_live_123"
-      assert %{"success" => false, "errors" => [%{"type" => "unknown_error"}]} = response
+      assert_internal_error(error(response), log)
       assert log =~ "sk_live_123"
     end
   end
@@ -80,12 +78,10 @@ defmodule AshKotlinMultiplatform.Rpc.RunnerErrorRedactionTest do
 
       refute Jason.encode!(response) =~ "hunter2"
       assert %{"success" => false, "errors" => [error]} = response
-      assert error["type"] == "unknown_error"
-      assert error["message"] == "Something went wrong"
+      assert_internal_error(error, log)
       assert log =~ "hunter2"
 
-      assert length(Regex.scan(~r/\[(error|warning)\]/, log)) == 1,
-             "logged more than once:\n#{log}"
+      assert log =~ "test/support/resources/fault.ex", "the log lost the stack:\n#{log}"
     end
 
     for action <- ["fault_exit", "fault_throw"] do
@@ -93,7 +89,7 @@ defmodule AshKotlinMultiplatform.Rpc.RunnerErrorRedactionTest do
         {response, log} = with_log(fn -> run(%{"action" => unquote(action)}) end)
 
         refute Jason.encode!(response) =~ "hunter2"
-        assert %{"success" => false, "errors" => [%{"type" => "unknown_error"}]} = response
+        assert_internal_error(error(response), log)
         assert log =~ "hunter2"
       end
     end
@@ -108,7 +104,7 @@ defmodule AshKotlinMultiplatform.Rpc.RunnerErrorRedactionTest do
         end)
 
       refute Jason.encode!(response) =~ "hunter2"
-      assert %{"success" => false, "errors" => [%{"type" => "unknown_error"}]} = response
+      assert_internal_error(error(response), log)
       assert log =~ "hunter2"
     end
 
@@ -122,7 +118,7 @@ defmodule AshKotlinMultiplatform.Rpc.RunnerErrorRedactionTest do
         end)
 
       refute Jason.encode!(response) =~ "hunter2"
-      assert %{"success" => false, "errors" => [%{"type" => "unknown_error"}]} = response
+      assert_internal_error(error(response), log)
       assert log =~ "hunter2"
     end
   end
@@ -145,64 +141,51 @@ defmodule AshKotlinMultiplatform.Rpc.RunnerErrorRedactionTest do
           context: %{relabel_errors: "Relabelled"}
         )
 
-      assert %{"valid" => false, "errors" => [%{"shortMessage" => "Relabelled"}]} = response
+      assert %{"success" => false, "errors" => [%{"shortMessage" => "Relabelled"}]} = response
     end
   end
 
-  # Decision 5 on #123: a request error passes through the same handlers.
+  # `ash_rpc` words a refused request itself. No code of the app sees it, so a
+  # handler cannot drop it and leave the client with no reason.
   describe "an error in the request itself" do
-    test "reaches the resource's handle_rpc_error/2" do
-      response =
-        run(%{"action" => "fault_return_string", "fields" => ["nope"]},
-          context: %{relabel_errors: "Relabelled"}
-        )
+    test "does not pass through the resource's handle_rpc_error/2" do
+      params = %{"action" => "fault_return_string", "fields" => ["nope"]}
+      opts = [context: %{relabel_errors: "Relabelled"}]
 
-      assert %{"success" => false, "errors" => [error]} = response
-      assert error["type"] == "invalid_field_selection"
-      assert error["shortMessage"] == "Relabelled"
+      assert %{"shortMessage" => "Invalid field selection"} = error(run(params, opts))
+
+      assert %{"shortMessage" => "Invalid field selection"} = error(validate(params, opts))
     end
 
-    test "reaches the handler from validate_action/3 too" do
-      response =
-        Runner.validate_action(
-          :ash_kotlin_multiplatform,
-          %{"action" => "fault_raise"},
-          context: %{relabel_errors: "Relabelled"}
-        )
+    test "is not dropped by the domain's error_handler" do
+      serve(Test.JunkHandlerManifest)
+      params = %{"action" => "fault_return_string", "fields" => ["nope"]}
 
-      assert %{"success" => false, "errors" => [error]} = response
-      assert error["type"] == "unsupported"
-      assert error["shortMessage"] == "Relabelled"
-    end
-
-    test "is dropped when the domain's error_handler returns nil" do
-      serve_under(Test.JunkHandlerDomain, "fault_return_string")
-
-      response =
-        run(%{"action" => "fault_return_string", "fields" => ["nope"]},
-          context: %{handler_returns: nil}
-        )
-
-      assert %{"success" => false, "errors" => []} = response
+      assert %{"type" => "invalid_field_selection"} =
+               error(run(params, context: %{handler_returns: nil}))
     end
   end
 
   describe "a domain with show_raised_errors? true" do
     setup do
-      serve_under(Test.RaisedErrorsDomain, "fault_raise")
+      serve(Test.RaisedErrorsManifest)
     end
 
-    test "sends the exception's own message" do
-      {response, _log} = with_log(fn -> run(%{"action" => "fault_raise"}) end)
+    test "sends a returned error's own message" do
+      assert error(run(%{"action" => "fault_return_string"}))["message"] =~ "10.0.0.5"
+    end
 
-      assert %{"success" => false, "errors" => [error]} = response
-      assert error["message"] =~ "db password=hunter2"
+    test "still sends only a number for a raise, which no domain setting covers" do
+      {response, log} = with_log(fn -> run(%{"action" => "fault_raise"}) end)
+
+      refute Jason.encode!(response) =~ "hunter2"
+      assert_internal_error(error(response), log)
     end
   end
 
   describe "a domain whose error_handler raises" do
     setup do
-      serve_under(Test.FailingHandlerDomain, "fault_return_string")
+      serve(Test.FailingHandlerManifest)
     end
 
     test "fails closed: internal_error, with an id the log shares" do
@@ -222,12 +205,10 @@ defmodule AshKotlinMultiplatform.Rpc.RunnerErrorRedactionTest do
 
   describe "a domain whose error_handler returns neither a map nor nil" do
     setup do
-      serve_under(Test.JunkHandlerDomain, "fault_return_string")
+      serve(Test.JunkHandlerManifest)
     end
 
     test "the log keeps a known error the handler broke" do
-      serve_under(Test.JunkHandlerDomain, "create_fault")
-
       {response, log} =
         with_log(fn ->
           run(%{"action" => "create_fault", "input" => %{"title" => "ab"}},
@@ -277,7 +258,7 @@ defmodule AshKotlinMultiplatform.Rpc.RunnerErrorRedactionTest do
   end
 
   describe "an attribute that fails a constraint" do
-    test "names the field, in fields and in field, with no bread crumbs" do
+    test "names the field, with no bread crumbs" do
       response = run(%{"action" => "create_fault", "input" => %{"title" => "ab"}})
 
       refute Jason.encode!(response) =~ "Bread Crumbs"
@@ -293,7 +274,7 @@ defmodule AshKotlinMultiplatform.Rpc.RunnerErrorRedactionTest do
         })
 
       refute Jason.encode!(response) =~ "Bread Crumbs"
-      assert %{"success" => true, "valid" => false, "errors" => [error]} = response
+      assert %{"success" => false, "errors" => [error]} = response
       assert_title_too_short(error)
     end
   end
@@ -305,28 +286,35 @@ defmodule AshKotlinMultiplatform.Rpc.RunnerErrorRedactionTest do
       refute Jason.encode!(response) =~ "Bread Crumbs"
       assert %{"success" => false, "errors" => [error]} = response
       assert error["type"] == "required"
-      assert error["message"] == "attribute title is required"
-      assert error["field"] == "title"
+      assert text(error) == "attribute title is required"
+      assert error["fields"] == ["title"]
     end
   end
 
   describe "a request naming an input key that does not exist" do
-    test "gets no_such_input naming the key, with no module name" do
+    test "gets unknown_input naming the key, with no module name" do
       response = run(%{"action" => "create_fault", "input" => %{"title" => "Fine", "zzqq" => 1}})
 
       refute Jason.encode!(response) =~ "AshKotlinMultiplatform"
       assert %{"success" => false, "errors" => [error]} = response
-      assert error["type"] == "no_such_input"
-      assert error["message"] == "Unknown input zzqq"
-      assert error["field"] == "zzqq"
+      assert error["type"] == "unknown_input"
+      assert text(error) == "Unknown input zzqq"
+      assert error["fields"] == ["zzqq"]
     end
+  end
+
+  test "a generic action whose validation raises did not run, so it is an internal error" do
+    {response, log} = with_log(fn -> run(%{"action" => "fault_raise_in_validation"}) end)
+
+    refute Jason.encode!(response) =~ "hunter2"
+    assert_internal_error(error(response), log)
   end
 
   # Decision 6 on #123: the action ran, so the client must not read the
   # failure as "nothing happened".
   describe "an action that ran but whose result cannot be formatted" do
     test "answers result_unavailable, and the log keeps the detail" do
-      {response, log} = with_log(fn -> run(%{"action" => "fault_bad_vector"}) end)
+      {response, log} = with_log(fn -> run_with_default_fields("fault_bad_vector") end)
 
       refute Jason.encode!(response) =~ "hunter2"
       assert %{"success" => false, "errors" => [error]} = response
@@ -347,45 +335,25 @@ defmodule AshKotlinMultiplatform.Rpc.RunnerErrorRedactionTest do
     end
 
     test "sends null, and never the hidden value" do
-      response = run(%{"action" => "fault_hidden_value"})
+      response = run_with_default_fields("fault_hidden_value")
 
       refute Jason.encode!(response) =~ "s3cret-original"
       assert %{"success" => true, "data" => %{"hidden" => nil}} = response
     end
   end
 
+  # The client gets a number, and the log holds the reason under that number.
+  defp assert_internal_error(error, log) do
+    assert error["type"] == "internal_error"
+    assert error["message"] == "Something went wrong. Unique error id: #{error["errorId"]}"
+    assert log =~ error["errorId"]
+  end
+
   defp assert_title_too_short(error) do
     assert error["type"] == "invalid_attribute"
     assert error["shortMessage"] == "Invalid attribute"
-    assert error["message"] == "length must be greater than or equal to 3"
+    assert text(error) == "length must be greater than or equal to 3"
     assert error["vars"]["min"] == 3
     assert error["fields"] == ["title"]
-    assert error["field"] == "title"
   end
-
-  # `Test.OverrideManifest` serves the real lookup with one entrypoint's domain
-  # swapped. The domain is the only thing that differs, so it is what the
-  # response follows.
-  defp serve_under(domain, rpc_action_name) do
-    original = Application.fetch_env!(:ash_kotlin_multiplatform, :manifest)
-    namespace = Entrypoints.namespace()
-
-    lookup =
-      Test.Manifest
-      |> Manifest.rpc_action_lookup()
-      |> Map.update!(rpc_action_name, fn entrypoint ->
-        %{entrypoint | config: put_in(entrypoint.config, [namespace, :domain], domain)}
-      end)
-
-    Test.OverrideManifest.put(%{rpc_action_lookup: lookup})
-    Application.put_env(:ash_kotlin_multiplatform, :manifest, Test.OverrideManifest)
-
-    on_exit(fn ->
-      Test.OverrideManifest.clear()
-      Application.put_env(:ash_kotlin_multiplatform, :manifest, original)
-    end)
-  end
-
-  defp run(params, opts \\ []),
-    do: Runner.run_action(:ash_kotlin_multiplatform, params, opts)
 end

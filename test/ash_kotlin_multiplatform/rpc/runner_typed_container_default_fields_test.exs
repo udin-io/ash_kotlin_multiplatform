@@ -4,21 +4,14 @@
 
 defmodule AshKotlinMultiplatform.Rpc.RunnerTypedContainerDefaultFieldsTest do
   @moduledoc """
-  A generic action returning a struct, tuple or keyword list that declares its
-  `fields` answers a request with no `fields` exactly as it answers one naming
-  every field (#95).
-
-  #88 gave a `:map` with declared fields that default and no other container.
-  The rest fell back to the owning resource, so `book_stats` sent Book's five
-  attribute names, every value nil.
+  The `fields` a generated config starts with give every declared field of a
+  struct, tuple or keyword list a generic action returns (#95).
   """
   use ExUnit.Case, async: true
 
-  alias AshKotlinMultiplatform.Rpc.Runner
+  import AshKotlinMultiplatform.Test.Requests
 
   @all_fields ["bookCount", "topTitle"]
-
-  defp run(params), do: Runner.run_action(:ash_kotlin_multiplatform, params)
 
   for {action, expected} <- [
         {"book_stats", %{"bookCount" => 2, "topTitle" => "Kindred"}},
@@ -31,13 +24,13 @@ defmodule AshKotlinMultiplatform.Rpc.RunnerTypedContainerDefaultFieldsTest do
         {"book_options_all",
          [%{"bookCount" => 1, "topTitle" => "A"}, %{"bookCount" => 2, "topTitle" => "B"}]}
       ] do
-    test "#{action} with no fields sends every declared field" do
-      assert run(%{"action" => unquote(action)}) ==
+    test "#{action} sends every declared field" do
+      assert run_with_default_fields(unquote(action)) ==
                %{"success" => true, "data" => unquote(Macro.escape(expected))}
     end
 
-    test "#{action} with no fields matches naming every field" do
-      assert run(%{"action" => unquote(action)}) ==
+    test "#{action} answers the same when the app names every field" do
+      assert run_with_default_fields(unquote(action)) ==
                run(%{"action" => unquote(action), "fields" => @all_fields})
     end
   end

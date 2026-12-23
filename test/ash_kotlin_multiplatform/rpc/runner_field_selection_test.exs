@@ -129,7 +129,7 @@ defmodule AshKotlinMultiplatform.Rpc.RunnerFieldSelectionTest do
                errors(run(%{"action" => "list_authors", "fields" => ["id", "naem"]}))
 
       assert error["type"] == "unknown_field"
-      assert error["message"] =~ "naem"
+      assert error["vars"] == %{"field" => "naem"}
     end
 
     test "a private attribute is not selectable" do
@@ -141,11 +141,20 @@ defmodule AshKotlinMultiplatform.Rpc.RunnerFieldSelectionTest do
   end
 
   describe "no fields requested" do
-    test "still returns every public attribute" do
+    test "a read is refused" do
+      for {params, type} <- [
+            {%{}, "missing_required_parameter"},
+            {%{"fields" => []}, "empty_fields_array"}
+          ] do
+        assert [%{"type" => ^type}] = errors(run(Map.put(params, "action", "list_authors")))
+      end
+    end
+
+    test "the fields a generated config starts with return every public attribute" do
       create_author("Kim Stanley Robinson", "kim@example.com")
 
       assert %{"success" => true, "data" => [author]} =
-               run(%{"action" => "list_authors"})
+               AshKotlinMultiplatform.Test.Requests.run_with_default_fields("list_authors")
 
       assert author["name"] == "Kim Stanley Robinson"
       assert author["email"] == "kim@example.com"

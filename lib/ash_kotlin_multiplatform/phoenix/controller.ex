@@ -56,6 +56,8 @@ defmodule AshKotlinMultiplatform.Phoenix.Controller do
   - `handle_unauthorized/1` - Custom unauthorized response
   """
 
+  alias AshKotlinMultiplatform.Rpc.{Profile, Runner}
+
   @doc """
   Macro for using this controller module.
   """
@@ -168,7 +170,7 @@ defmodule AshKotlinMultiplatform.Phoenix.Controller do
       handle_unauthorized.(conn)
     else
       result =
-        AshKotlinMultiplatform.Rpc.Runner.run_action(otp_app, params,
+        Runner.run_action(otp_app, params,
           actor: actor,
           tenant: tenant,
           context: get_context.(conn)
@@ -196,45 +198,42 @@ defmodule AshKotlinMultiplatform.Phoenix.Controller do
       handle_unauthorized.(conn)
     else
       result =
-        AshKotlinMultiplatform.Rpc.Runner.validate_action(otp_app, params,
+        Runner.validate_action(otp_app, params,
           actor: actor,
           tenant: tenant,
           context: get_context.(conn)
         )
 
-      Phoenix.Controller.json(conn, result)
+      send_json(conn, result, params)
     end
   end
 
-  # `Phoenix.Controller.json/2` encodes before it sends, so an action whose
-  # result the encoder refuses (a PID, a tuple) raised here, after the action
-  # had run. The client gets `result_unavailable` instead of a 500.
+  # `Phoenix.Controller.json/2` encodes before it sends, so a response the encoder
+  # refuses (a PID or a tuple in a result) raises here. The client gets an error it
+  # can read instead of a 500.
   defp send_json(conn, result, params) do
     Phoenix.Controller.json(conn, result)
   rescue
     exception ->
-      unavailable =
-        AshKotlinMultiplatform.Rpc.Runner.result_unavailable(
-          %{action: params["action"]},
-          Exception.format(:error, exception, __STACKTRACE__)
-        )
-
-      Phoenix.Controller.json(conn, unavailable)
+      failure = Exception.format(:error, exception, __STACKTRACE__)
+      Phoenix.Controller.json(conn, Runner.unencodable(result, params, failure))
   end
 
   @doc false
   def default_unauthorized_response(conn) do
     conn
     |> Plug.Conn.put_status(:unauthorized)
-    |> Phoenix.Controller.json(%{
-      "success" => false,
-      "errors" => [
+    |> Phoenix.Controller.json(
+      AshRpc.failure_response(Profile, [
         %{
-          "type" => "unauthorized",
-          "message" => "Authentication required. Please provide a valid bearer token.",
-          "shortMessage" => "Unauthorized"
+          type: "unauthorized",
+          message: "Authentication required. Please provide a valid bearer token.",
+          short_message: "Unauthorized",
+          vars: %{},
+          fields: [],
+          path: []
         }
-      ]
-    })
+      ])
+    )
   end
 end

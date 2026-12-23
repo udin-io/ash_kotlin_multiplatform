@@ -4,29 +4,15 @@
 
 defmodule AshKotlinMultiplatform.Rpc.RunnerUnionDefaultFieldsTest do
   @moduledoc """
-  A generic action returning a union answers a request with no `fields` with
-  the active member's own default fields (#96).
-
-  Which member is active is known only at result time, from
-  `%Ash.Union{type:}`. So the runner cannot name the fields in advance: it
-  sends an empty extraction template, and
-  `AshIntrospection.Rpc.ResultProcessor.extract_union_value/4` gives that
-  member whatever #88 and #95 give its type — a resource member its public
-  attributes, a typed map member its declared fields, a scalar member the
-  value.
-
-  Before the fix `Runner.select_fields/3` sent Book's attribute names for a
-  union return, which no member has, so the response carried `nil` for a
-  single union and `[]` for a list. Measured on ash_introspection 0.5.1,
-  2026-09-18.
+  The `fields` a generated config starts with name every member of a union a
+  generic action returns, and the answer holds the active one (#96).
   """
   use ExUnit.Case, async: true
 
-  alias AshKotlinMultiplatform.Rpc.Runner
+  import AshKotlinMultiplatform.Test.Requests
 
-  defp run(params), do: Runner.run_action(:ash_kotlin_multiplatform, params)
-
-  defp note(member), do: run(%{"action" => "book_note", "input" => %{"member" => member}})
+  defp note(member),
+    do: run_with_default_fields("book_note", %{"input" => %{"member" => member}})
 
   test "an embedded resource member sends that resource's attributes" do
     assert note("note") ==
@@ -46,7 +32,7 @@ defmodule AshKotlinMultiplatform.Rpc.RunnerUnionDefaultFieldsTest do
   end
 
   test "a list of unions sends every item, each by its own member" do
-    assert run(%{"action" => "book_notes"}) ==
+    assert run_with_default_fields("book_notes") ==
              %{
                "success" => true,
                "data" => [
@@ -57,9 +43,6 @@ defmodule AshKotlinMultiplatform.Rpc.RunnerUnionDefaultFieldsTest do
              }
   end
 
-  # The other half of the pair. 0.5.1 is what made an explicit selection work
-  # at all, so a fix to the no-`fields` default that broke it would look like
-  # progress.
   test "naming every member keeps working" do
     for member <- ["note", "tally", "headline"] do
       explicit =
@@ -88,6 +71,6 @@ defmodule AshKotlinMultiplatform.Rpc.RunnerUnionDefaultFieldsTest do
         ]
       })
 
-    assert explicit == run(%{"action" => "book_notes"})
+    assert explicit == run_with_default_fields("book_notes")
   end
 end

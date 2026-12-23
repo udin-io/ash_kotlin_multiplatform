@@ -98,10 +98,6 @@ defmodule AshKotlinMultiplatform.Codegen.DefaultFields do
     resource = Type.effective_module(type)
 
     cond do
-      # `ash_rpc` has fields for it, and today's server sends it whole.
-      Custom.custom_type?(type) ->
-        nil
-
       Map.has_key?(lookups.resources, resource) ->
         resource_fields(resource, path, lookups)
 

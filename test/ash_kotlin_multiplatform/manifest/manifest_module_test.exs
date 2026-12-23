@@ -5,7 +5,7 @@
 defmodule AshKotlinMultiplatform.Manifest.ManifestModuleTest do
   @moduledoc """
   Code generation requires `config :ash_kotlin_multiplatform, :manifest` (#84),
-  and since `ash_introspection#23` stage 5a so does a request.
+  and so does a request.
 
   Synchronous, because each test deletes that key from the application env,
   which every other test reads. ExUnit runs synchronous modules after the
@@ -43,9 +43,8 @@ defmodule AshKotlinMultiplatform.Manifest.ManifestModuleTest do
       end
     end
 
-    # A raise, not an error response. `Runner.discover_action/2` reads the
-    # manifest's `:rpc_action_lookup`, so there is nowhere left to look for the
-    # action name. An error response would say `action_not_found` and send the
+    # A raise, not an error response. The manifest names every action, so
+    # without it there is nowhere to look one up. An error response would say `action_not_found` and send the
     # operator hunting for a missing `rpc_action`; the raise names the config
     # line instead. An app in this state could never have generated a client to
     # send the request with, because code generation raises the same way.

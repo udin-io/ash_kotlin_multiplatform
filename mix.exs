@@ -75,9 +75,10 @@ defmodule AshKotlinMultiplatform.MixProject do
           AshKotlinMultiplatform.Codegen.TypeMapper,
           AshKotlinMultiplatform.Codegen.ResourceSchemas
         ],
-        "RPC Pipeline": [
-          AshKotlinMultiplatform.Rpc.Pipeline,
-          AshKotlinMultiplatform.Rpc.Hooks
+        Requests: [
+          AshKotlinMultiplatform.Phoenix.Controller,
+          AshKotlinMultiplatform.Rpc.Runner,
+          AshKotlinMultiplatform.Rpc.Profile
         ]
       ],
       before_closing_head_tag: fn _type ->
@@ -101,33 +102,11 @@ defmodule AshKotlinMultiplatform.MixProject do
       # 1.12.1 is a security floor, see below.
       {:mint, ">= 1.12.1"},
       {:igniter, "~> 0.7", optional: true},
-      # 0.7.0 is the version this library is tested on. It names an unknown
-      # input key, filter field or sort field, refuses a `filter`, `sort` or
-      # `page` the action cannot use, and answers `forbidden` for a write to a
-      # record the actor may not see.
-      #
-      # 0.6.0 was the floor because it is the first release whose four request
-      # entry points REQUIRE a manifest: `Pipeline.execute_ash_action/2`,
-      # `Pipeline.process_result/3`, `Pipeline.format_output_with_request/3`
-      # and `FieldSelector.process/4` raise `AshIntrospection.ManifestError`
-      # when the config they are handed carries no `:manifest`, and raise for
-      # a resource the manifest carries that the decorator skipped
-      # (ash_introspection #23 stage 5a, its PR 6). Below it both cases fall
-      # back to live `Ash.Resource.Info` and say nothing, which is how one
-      # pipeline stage stayed on live introspection for five releases after
-      # the key landed. `Rpc.Pipeline.request_config/0` has carried
-      # `:manifest` and `:manifest_namespace` to all four entry points since
-      # #103, so this floor turns a silent fallback into a raise and changes
-      # nothing this library does.
-      #
-      # `~> 0.7` subsumes the 0.4.0, 0.5.0, 0.5.1, 0.5.3 and 0.6.0 floors this
-      # line used to carry. Each reason is in CHANGELOG.md under the release that
-      # took it.
-      {:ash_introspection, "~> 0.7"},
-      # The code generators read each client name from the manifest `ash_rpc`
-      # decorates. 0.3.0 is the floor because 0.2 puts the resource's module name
-      # in the missing-tenant message a client reads, and has no
-      # `show_error_details?` to turn error details off. It needs Elixir 1.18.
+      # It answers every request, and the code generators read each client name
+      # from the manifest it decorates. 0.3.0 is the floor because 0.2 puts the
+      # resource's module name in the missing-tenant message a client reads, and
+      # has no `show_error_details?` to turn error details off. It needs Elixir
+      # 1.18.
       {:ash_rpc, "~> 0.3.0"},
       # Floors below are security floors, not preferences. A library's floor is
       # what its consumers inherit, so each one is a release that carries every
@@ -163,7 +142,11 @@ defmodule AshKotlinMultiplatform.MixProject do
       {:plug, ">= 1.21.0 and < 2.0.0-0"},
       {:spark, "~> 2.6"},
       {:ex_doc, "~> 0.37", only: [:dev, :test], runtime: false},
-      {:mix_audit, ">= 0.0.0", only: [:dev, :test], runtime: false}
+      {:mix_audit, ">= 0.0.0", only: [:dev, :test], runtime: false},
+      # The policies of the test resources need a SAT solver, and the live gate
+      # needs an HTTP server.
+      {:simple_sat, "~> 0.1", only: :test},
+      {:bandit, "~> 1.16", only: :test}
     ]
   end
 end

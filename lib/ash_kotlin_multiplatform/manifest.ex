@@ -14,15 +14,8 @@ defmodule AshKotlinMultiplatform.Manifest do
       # config/config.exs
       config :ash_kotlin_multiplatform, manifest: MyApp.AshKotlinMultiplatformManifest
 
-  Both code generators read embedded resource types from this manifest, and
-  raise when the config key is missing.
-
-  ## Why the module lives here and not in the core
-
-  Building a manifest needs a DSL that names the client-facing actions.
-  `ash_introspection` ships none — the recorded reason its issue 26 was
-  declined — so the module has to sit next to `AshKotlinMultiplatform.Rpc`,
-  which already names them. This is stage 3 of `ash_introspection` issue 23.
+  Code generation and every request read this manifest, and both raise when the
+  config key is missing.
 
   ## Why it is app-wide rather than per domain
 
@@ -252,20 +245,4 @@ defmodule AshKotlinMultiplatform.Manifest do
   @spec entrypoints(module()) :: [Ash.Info.Manifest.Entrypoint.t()]
   def entrypoints(manifest_module \\ manifest_module()),
     do: manifest(manifest_module).entrypoints
-
-  @doc """
-  `%{client_facing_name => %Ash.Info.Manifest.Entrypoint{}}` for every
-  `rpc_action`, keyed by the name the client sends.
-
-  Keyed off `entrypoint.config`, not off the core decorator's `client_name` —
-  see `AshKotlinMultiplatform.Manifest.Transformers.DecorateManifest` for why.
-  """
-  @spec rpc_action_lookup(module()) :: %{String.t() => Ash.Info.Manifest.Entrypoint.t()}
-  def rpc_action_lookup(manifest_module \\ manifest_module()),
-    do: Spark.Dsl.Extension.get_persisted(manifest_module, :rpc_action_lookup)
-
-  @doc "The same map for every `typed_query`."
-  @spec typed_query_lookup(module()) :: %{String.t() => Ash.Info.Manifest.Entrypoint.t()}
-  def typed_query_lookup(manifest_module \\ manifest_module()),
-    do: Spark.Dsl.Extension.get_persisted(manifest_module, :typed_query_lookup)
 end

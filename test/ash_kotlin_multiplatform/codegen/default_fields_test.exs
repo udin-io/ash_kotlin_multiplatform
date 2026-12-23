@@ -67,7 +67,7 @@ defmodule AshKotlinMultiplatform.Codegen.DefaultFieldsTest do
     test "names a type's fields by its interop_field_names" do
       manifest = Test.MappingSource.PricedManifest
 
-      assert ["id", "unitPrice", %{"origin" => ["x", "posY"]}] =
+      assert ["id", %{"unitPrice" => ["currency", "amount"]}, %{"origin" => ["x", "posY"]}] =
                DefaultFields.for_action(Test.MappingSource.Priced, :read, manifest)
     end
 
@@ -140,8 +140,10 @@ defmodule AshKotlinMultiplatform.Codegen.DefaultFieldsTest do
       for name <- ~w(list_authors list_books summarize_all sample_author reveal_secret
                      tally_books raw_book_stats book_stats book_stats_all book_pair book_pairs
                      book_options book_options_all book_note book_notes) do
-        entrypoint = Map.fetch!(Manifest.rpc_action_lookup(), name)
-        fields = DefaultFields.for_action(entrypoint.resource, entrypoint.action.name)
+        entrypoint =
+          Manifest.manifest() |> AshRpc.Manifest.entrypoint_lookup() |> Map.fetch!(name)
+
+        fields = DefaultFields.for_action(entrypoint.resource, entrypoint.action)
 
         assert %{"success" => true} = call(%{"action" => name, "fields" => fields}),
                "#{name} refused #{inspect(fields)}"

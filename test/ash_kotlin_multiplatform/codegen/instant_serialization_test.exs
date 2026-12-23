@@ -87,15 +87,10 @@ defmodule AshKotlinMultiplatform.Codegen.InstantSerializationTest do
 
   describe "action metadata types" do
     test "annotates Instant metadata fields" do
-      action = %{
-        metadata: [
-          %{name: :confirmed_at, type: Ash.Type.UtcDatetime, constraints: [], allow_nil?: true}
-        ]
-      }
+      action = Ash.Resource.Info.action(Event, :register)
+      kotlin = MetadataTypes.generate_action_metadata_type(action, %{}, :register_event)
 
-      kotlin = MetadataTypes.generate_action_metadata_type(action, %{}, :confirm_user)
-
-      assert kotlin =~ "val confirmedAt: @Contextual kotlinx.datetime.Instant? = null"
+      assert kotlin =~ "val registeredAt: @Contextual kotlinx.datetime.Instant"
       assert_no_bare_instants(kotlin)
     end
   end

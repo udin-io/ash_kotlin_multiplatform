@@ -26,7 +26,7 @@ C4Context
     System(akm, "ash_kotlin_multiplatform", "Reads Ash resources; writes a Kotlin and a Swift client; serves the RPC requests that client makes")
 
     System_Ext(host, "Host Phoenix app", "Owns the Ash domain, the router, the endpoint and any channel modules")
-    System_Ext(ash, "Ash + AshIntrospection", "Resource introspection, the shared RPC pipeline, field formatting")
+    System_Ext(ash, "Ash + ash_rpc", "Resource introspection; ash_rpc parses, runs and answers each request")
     System_Ext(app, "Android / iOS app", "Ktor or URLSession over HTTP and WebSocket")
 
     Rel(dev, akm, "mix ash_kotlin_multiplatform.codegen")
@@ -52,17 +52,17 @@ C4Container
         Container(sgen, "Swift generator", "Elixir", "AshKotlinMultiplatform.Swift.Codegen; a partial parallel of the Kotlin one")
         Container(dsl, "DSL extensions", "Spark", "AshKotlinMultiplatform.Resource on resources, .Rpc on domains, plus four verifiers")
         Container(man, "Manifest module", "Spark DSL", "AshKotlinMultiplatform.Manifest; the consumer declares one. Two transformers build, decorate and persist one Ash.Info.Manifest at compile time")
-        Container(serve, "RPC server half", "Elixir", "Phoenix.Controller, Rpc.Runner, Rpc.KeyNames, Rpc.Pipeline, Rpc.Hooks")
+        Container(serve, "RPC server half", "Elixir", "Phoenix.Controller, Rpc.Runner, Rpc.Profile")
     }
 
-    Container_Ext(gate, "Kotlin compile and round-trip gate", "Gradle + Kotlin 2.4.20", "test/fixtures/kotlin_compile; compiles the emitted Kotlin in CI, then decodes real Runner responses with it")
-    System_Ext(ash, "Ash + AshIntrospection", "")
+    Container_Ext(gate, "Kotlin compile and round-trip gate", "Gradle + Kotlin 2.4.20", "test/fixtures/kotlin_compile; compiles the emitted Kotlin in CI, decodes real Runner responses with it, then calls a running server with it")
+    System_Ext(ash, "Ash + ash_rpc", "")
     System_Ext(client, "Generated client", "Kotlin / Swift", "AshRpc.kt, AshRpc.swift")
 
     Rel(tasks, kgen, "generate_kotlin_code/2")
     Rel(tasks, sgen, "generate_swift_code/2")
     Rel(man, dsl, "reads every domain's kotlin_rpc block")
-    Rel(man, ash, "Ash.Info.Manifest.Generator.generate/1, then AshIntrospection.Manifest.Decorator.decorate/3")
+    Rel(man, ash, "Ash.Info.Manifest.Generator.generate/1, then AshRpc.Manifest.Decorator.decorate/2")
     Rel(kgen, dsl, "reads rpc_actions, type_name, field_names, argument_names")
     Rel(sgen, dsl, "reads the same DSL")
     Rel(kgen, man, "Manifest.embedded_resources/1; raises without config :manifest")
@@ -70,18 +70,19 @@ C4Container
     Rel(kgen, client, "writes AshRpc.kt")
     Rel(sgen, client, "writes AshRpc.swift")
     Rel(gate, kgen, "compiles what it emits, one subproject per datetime_library")
-    Rel(gate, serve, "decodes real Runner responses with the generated classes")
+    Rel(gate, serve, "decodes real Runner responses, then calls run and validate over HTTP")
     Rel(client, serve, "POST /rpc/run, /rpc/validate")
-    Rel(serve, ash, "Ash action through the shared pipeline")
+    Rel(serve, ash, "AshRpc's four stages and validate_action/4, as the actor and in the tenant the host names")
 ```
 
 The gate is drawn because it is the only thing in the repository that checks
-the product. Everything else asserts on strings. It has two halves and they
-catch different defects: `gradle compileKotlin` catches Kotlin that does not
-compile, and `gradle run` catches Kotlin that compiles and then throws or
-reads `null` at decode time (#24, #51, #54). A compiler has no opinion about
-what a server actually sends, so the second half decodes responses
-`Rpc.Runner` produced.
+the product. Everything else asserts on strings. It has three steps, and each
+catches what the one before it cannot. `gradle compileKotlin` catches Kotlin that
+does not compile. `gradle run` decodes responses `Rpc.Runner` produced, and
+catches Kotlin that compiles and then throws or reads `null` (#24, #51, #54).
+`mix ash_kotlin_multiplatform.live_roundtrip` serves a real Phoenix endpoint on
+loopback and calls it with the generated functions, so it also checks what the
+client sends (#152).
 
 ## 3. Component: the Kotlin generator
 
@@ -109,7 +110,7 @@ flowchart TD
     tuples --> static["KotlinStatic<br/>imports, type aliases, AshMoney,<br/>the shared ashRpcJson,<br/>HttpClient factory, AshRpcError, RpcResult&lt;T&gt;"]
     tuples --> schemas["Codegen.ResourceSchemas.generate_all_schemas/2<br/>data classes, enums (TypeName+Attr),<br/>sealed unions (TypeName+Attr+Union), embedded"]
     emb --> schemas
-    tuples --> types["TypeGenerators.*<br/>InputTypes, MetadataTypes (+ AshMetadata&lt;T, M&gt;),<br/>PaginationTypes (AshPage&lt;T&gt;)"]
+    tuples --> types["TypeGenerators.*<br/>InputTypes, MetadataTypes,<br/>PaginationTypes (AshPage&lt;T&gt;)"]
     tuples --> filters["Codegen.FilterTypes<br/>Codegen.TypedQueries"]
     tuples --> fns["FunctionGenerators.HttpRenderer<br/>+ FunctionCore, ConfigBuilder,<br/>PayloadBuilder"]
     pub -->|"emitted"| fns
@@ -251,150 +252,70 @@ sequenceDiagram
     participant Ctl as Phoenix.Controller
     participant Ch as Host channel module
     participant Run as Rpc.Runner
+    participant Rpc as AshRpc
     participant Man as Manifest module
-    participant Pipe as Rpc.Pipeline
-    participant RI as AshIntrospection.ResourceInfo
     participant Ash as Ash domain
 
     App->>Ctl: POST /rpc/run {action, input, fields, getBy}
-    Ctl->>Run: run_action(otp_app, params, actor:, tenant:)
-    Run->>Man: rpc_action_lookup()[action]
-    Man-->>Run: entrypoint — resource, domain, rpc_action
-    Run->>Pipe: request_config(rpc_action)
-    Pipe-->>Run: build_config plus :manifest and :manifest_namespace
-    Note over Run: rpc_action options, before the pipeline (issue 25) —<br/>refuse a filter or sort the DSL switched off,<br/>require exactly the configured getBy fields,<br/>set the Ash action's get? from get? or get_by
-    Run->>RI: action/3, attribute/3, public_attributes/2
-    RI-->>Run: from the decoration, live only for a resource<br/>the manifest does not carry
-    Note over Run: Rpc.KeyNames parses input keys —<br/>an argument_names or field_names override names its input,<br/>and wins over the raw name in the same request (issue 23)
-    Run->>Pipe: parse_request, execute, process_result
-    Pipe->>Ash: Ash.read_one when get?, else Ash.read / create / update / destroy
-    Ash-->>Pipe: records
-    Pipe-->>Run: field-selected map, values still internal
-    Run->>Pipe: format_data(processed, request)
-    Note over Pipe: Stage 4 formats by Ash type, not by name alone —<br/>a vector becomes a list of floats, an untyped map's<br/>keys survive as written, a field_names override wins
-    Pipe-->>Run: payload with client field names and wire values
-    Run-->>Ctl: %{success: true, data: ...}
+    alt nobody is logged in and require_auth is on
+        Ctl-->>App: 401 unauthorized, the action does not run
+    end
+    Ctl->>Run: run_action(otp_app, params, actor:, tenant:, context:)
+    Run->>Run: drop the client's tenant
+    Run->>Rpc: Pipeline.parse_request
+    Rpc->>Man: Rpc.Profile.manifest()
+    Man-->>Rpc: every action, field and name a client may use
+    Note over Rpc: match each name exactly, or refuse it by name
+    Run->>Rpc: Pipeline.execute_ash_action
+    Rpc->>Ash: the action, as the actor and in the tenant
+    Ash-->>Rpc: result, or an error
+    Note over Run: a raise, exit or throw up to here:<br/>internal_error with an error id
+    Run->>Rpc: Pipeline.process_result, then format_output
+    Rpc-->>Run: response map
+    Note over Run: a raise, exit or throw in these two: result_unavailable
+    Run-->>Ctl: response map
+    Ctl->>Ctl: encode; result_unavailable when the encoder refuses it
     Ctl-->>App: JSON
 
     Note over App,Ch: The channel leg. The host owns the channel module.
-    App->>Ch: push "rpc" (text) or a binary frame
+    App->>Ch: push "rpc"
     Ch->>Run: run_action/3
-    Run-->>Ch: result map
+    Run-->>Ch: response map
     Ch-->>App: phx_reply
 ```
 
-The action name is resolved against the manifest's `:rpc_action_lookup`, not
-by scanning `Ash.Info.domains/1`. Both are built from the same `kotlin_rpc`
-blocks, so they agree while the manifest is current; when they disagree the
-manifest is what code generation emitted, so it is what the client was built
-against. `otp_app` therefore selects nothing any more —
-`config :ash_kotlin_multiplatform, manifest:` names one module for the library
-and that module names its own otp_app.
+`Rpc.Runner.run_action/3` and `validate_action/3` are the only two ways in, for
+the controller and for a channel an app wrote. They do three things `ash_rpc`
+does not:
 
-The two parameter checks in the note run in `Rpc.Runner.build_request/9`,
-before anything reaches the shared core, and each answers with an ordinary
-error response rather than a raise. The third is applied a level up, in
-`Rpc.Runner.execute_action/7`, and it works differently: a DSL-level `get?`
-reaches the core as the *Ash* action's own `get?` field, because
-`AshIntrospection.Rpc.Pipeline.execute_read_action/3` branches on that to pick
-`Ash.read_one/1` over `Ash.read/1` and builds the query from `action.name`.
-Overriding that one field selects the single-record path and nothing else.
+- **Drop the client's `tenant`.** `ash_rpc` lets a tenant in the request replace
+  the server's. The runner removes it under every key the manifest's vocabulary
+  maps to it, which is `"Tenant"` under `:pascal_case`.
+- **Tell a failure before the action from one after it.** The runner calls the four
+  stages of `AshRpc.run_action/4` one by one. Once the action has returned a
+  result, a failure in the last two answers `result_unavailable`, so the client
+  does not repeat a write that succeeded.
+- **Catch an exit and a throw.** `ash_rpc` rescues exceptions only.
 
-Every failure, at any stage, becomes a response in
-`Rpc.Runner.error_response/2`. Request-shape reasons (`action_not_found`, the
-getBy and identity checks, field selection) are worded by
-`AshIntrospection.Rpc.ErrorBuilder`; `filter_not_supported`,
-`sort_not_supported` and `unsupported` are worded locally, because the core
-has no such reasons. Everything else, including a raise that
-`execute_action/7` and `validate_changeset/7` rescue, goes through
-`AshIntrospection.Rpc.Errors.to_errors/6`, which runs the resource's
-`handle_rpc_error/2`, then the domain's `kotlin_rpc` `error_handler`, and
-reads `show_raised_errors?` from the same section (`rpc_dsl_section:
-:kotlin_rpc` in `Rpc.Pipeline.build_config/0`). A request error takes the same
-route, wrapped in `Rpc.RequestError`, a Splode error of class `:invalid` whose
-`AshIntrospection.Rpc.Error` impl returns the worded map, so both handlers see
-it. A throw or an exit is caught next to each rescue.
+`Rpc.Profile` holds this library's settings for `ash_rpc`: no error details, no
+hints and no policy report. It reads `error_handler` and `show_raised_errors?`
+from the action's domain.
 
-Logging is decided before the handlers run: an error the protocol words as
-`unknown_error` is logged with its original text and stacktrace, and one with
-no impl is left to the core, which logs it. If shaping the errors raises (a
-handler returning a string), `client_errors/2` answers a static
-`internal_error` that runs no handler.
+The action name is looked up in the manifest, not by scanning
+`Ash.Info.domains/1`. The manifest is what code generation read, so it is what
+the client was built against. `otp_app` selects nothing: `config
+:ash_kotlin_multiplatform, manifest:` names one module for the library.
 
-Once `Pipeline.execute_ash_action/1` has returned, a failure in
-`Runner.send_result/3` answers `result_unavailable`; so does
-`AshKotlinMultiplatform.Phoenix.Controller`'s `send_json/3` when the encoder
-refuses the result.
-
-A request with no `fields` gets a default template from
-`Rpc.Runner.select_fields/4`: the public attributes of the resource the action
-produces. For a generic action that is `Resource.Info.returned_resource/1`,
-the same function codegen names the Kotlin class from, so the response carries
-the fields of the class the client decodes into (#88). A generic action
-returning a map, struct, keyword list or tuple with declared `fields` gets
-those fields (#88, #95). A union return gets an EMPTY template, because which
-member is active is decided at result time by `%Ash.Union{type:}`: the shared
-pipeline reads an empty template as the active member's declared fields, so
-each member gets the same default its own type would (#96). Any other return
-keeps the owner's attributes, which the shared pipeline ignores for an untyped
-map and a scalar.
-
-### Two config builders, and why they cannot be one
-
-`Rpc.Pipeline.build_config/1` is the per-action half of the pipeline config,
-and `not_found_error?` is the only key that varies by action. `build_config/0`
-used to read that key from
-`AshKotlinMultiplatform.warn_on_missing_rpc_config?/0`, a codegen-time warning
-switch, so a project that silenced codegen warnings also turned every
-not-found into a successful `null`. The error builder still calls
-`build_config/0`; it does not read the key.
-
-`request_config/0` and `request_config/1` are those two plus `:manifest` and
-`:manifest_namespace`, and every request entry point takes one of them:
-
-| Caller | Config | What reads the manifest |
-| ------ | ------ | ----------------------- |
-| `Runner.execute_action/7` | `request_config/1` | `ResourceInfo.action/3` for the Ash action |
-| `Runner.field_selector_config/1` | the same map | `FieldSelector.process/4` field classification |
-| `Pipeline.execute_ash_action/1` | `request_config/1` | `primary_key`, `identity_keys`, bulk strategy |
-| `Pipeline.process_result/2` | `request_config/0` | stage 3 per-field `attribute/3` |
-| `Pipeline.format_data/2` | `request_config/0` | stage 4 `ValueFormatter` typing |
-| `Manifest.Transformers.DecorateManifest` | `build_config/0` | nothing — it is building the decoration |
-
-The last row is the reason for the split. The decorator calls
-`build_config/0` while the manifest module is still compiling
-(`decorate_manifest.ex:66`), so a `:manifest` key there would ask the module
-being compiled for its own persisted state. A `request_config` that merged
-into `build_config` would put that key in front of the decorator.
-
-Both manifest keys are required together. `AshIntrospection.ResourceInfo`
-looks the decoration up under `:manifest_namespace`, defaulting to
-`:ash_introspection`; this library decorates under
-`:ash_kotlin_multiplatform`, so a config carrying the manifest and not the
-namespace finds nothing and reads live. That was the bug `ash_introspection`
-0.5.3 fixed in its own two mid-request config rebuilds.
-
-The manifest goes over bare, as the persisted `%Ash.Info.Manifest{}`, and each
-stage prepares it with `ResourceInfo.normalize_config/1`. Four prepares per
-request, measured at 250 ns each on this repo's test manifest (7 resources, 11
-types) — about 1 us against a 41 us request. See
-[decisions.md](decisions.md) for why a prepared `Source` is not persisted
-instead.
+`ash_rpc` serves every field the manifest holds and never looks at `public?`.
+What the manifest leaves out is therefore the only thing that keeps a private
+field private.
 
 ## 5. The compile-time manifest pass
 
-Added by issue #73, stage 3 of five in `ash_introspection#23`. It runs once,
-when the consumer's manifest module compiles, and it is the only place this
-library is meant to introspect a resource. Both code generators read its
-embedded-resource types since #84, so code generation raises when
-`config :ash_kotlin_multiplatform, :manifest` is unset. Since stage 5a's PR 4
-the request path reads it too, through `Rpc.Pipeline.request_config/0` — so
-this pass is now the only place the library introspects a resource for a
-request as well as for codegen. Since `ash_introspection` 0.6.0, taken here
-in stage 5a's PR 8, the core's four request entry points REQUIRE it: a config
-with no `:manifest`, and a resource the manifest carries that the decorator
-skipped, both raise `AshIntrospection.ManifestError` where they used to fall
-back to live `Ash.Resource.Info` and say nothing. That closes stage 5a.
+It runs once, when the consumer's manifest module compiles, and it is the only
+place this library introspects a resource. Code generation and every request read
+what it persisted, and both raise when
+`config :ash_kotlin_multiplatform, :manifest` is unset.
 
 ```mermaid
 sequenceDiagram
@@ -403,7 +324,7 @@ sequenceDiagram
     participant B as Transformers.BuildManifest
     participant E as Manifest.Entrypoints
     participant G as Ash.Info.Manifest.Generator
-    participant D as AshIntrospection.Manifest.Decorator
+    participant D as Transformers.DecorateManifest
     participant S as Spark persisted state
 
     Mix->>MM: compile the module
@@ -412,14 +333,14 @@ sequenceDiagram
     B->>E: action_entrypoints(domains, rpc_resources)
     E-->>B: one entry per rpc_action and per typed_query,<br/>each carrying its rpc_action or typed_query and its domain
     B->>B: Code.ensure_compiled! every resource of every domain
-    B->>G: generate(otp_app:, action_entrypoints:, include_private_relationships?: true)
-    G-->>B: undecorated %Ash.Info.Manifest{}
+    B->>G: generate(otp_app:, action_entrypoints:), public fields only
+    G-->>B: %Ash.Info.Manifest{}
     B->>B: Code.ensure_compiled! every module the manifest names
-    B->>S: persist :undecorated_manifest and :manifest
+    B->>S: persist :manifest
     B->>D: DecorateManifest runs next
-    D->>D: decorate(manifest, :ash_kotlin_multiplatform, Rpc.Pipeline.build_config())
-    D->>D: AshRpc.Manifest.Decorator.decorate(manifest, Rpc.MappingSource)<br/>adds the client names code generation reads (issue 151)
-    D->>S: persist the decorated :manifest,<br/>:rpc_action_lookup and :typed_query_lookup
+    D->>D: refuse two actions with one name, and an rpc_action<br/>on a resource without this library's extension
+    D->>D: AshRpc.Manifest.Decorator.decorate(manifest, Rpc.MappingSource)<br/>adds the client name of every action, input and field
+    D->>S: persist the decorated :manifest
 ```
 
 ### Why every domain resource compiles first
@@ -427,10 +348,9 @@ sequenceDiagram
 Ash's reachability walk skips a resource that is not loaded yet, and drops
 every type reached only through it. `BuildManifest` used to compile only the
 `kotlin_rpc` resources before generating. Under parallel compilation, editing
-`test/support/resources/vault_seal.ex` or `secret_note.ex` then dropped the
-edited type from `manifest.types` in 6 of 6 edits. Each is reached only
-through a resource no `kotlin_rpc` block names: `Test.Vault` and
-`Test.Secret`. Compiling every resource of every domain first kept the type in
+`test/support/resources/secret_note.ex` then dropped the type from
+`manifest.types` in 6 of 6 edits. It is reached only through `Test.Secret`, a
+resource no `kotlin_rpc` block names. Compiling every resource of every domain first kept the type in
 6 of 6 edits (#84). The race does not reproduce inside ExUnit, so
 `build_manifest_test.exs` pins the pre-compile list instead.
 
@@ -451,16 +371,6 @@ measured rather than assumed, by
 The middle link of the first row is Ash's, not this library's, so the test
 asserts it directly and fails with the instruction to inject a per-resource
 edge if Ash ever drops it. No per-resource edge is needed today.
-
-### Why the lookups are not keyed by resource and action
-
-One Ash action can back several client-facing operations —
-`rpc_action :list_todos, :read` and `rpc_action :get_todo, :read` are both in
-`AshKotlinMultiplatform.Rpc`'s own moduledoc. The generator preserves the
-duplicate entrypoints, so `{resource, action}` is not unique here.
-`:rpc_action_lookup` and `:typed_query_lookup` are therefore keyed off
-`entrypoint.config`, which is the only place a client-facing name exists. See
-[decisions.md](decisions.md).
 
 ## 6. The Phoenix channel wire format
 

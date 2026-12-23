@@ -112,7 +112,7 @@ defmodule AshKotlinMultiplatform.Rpc.RunnerAtomSafetyTest do
 
     test "a batch of unknown identity keys mints no atoms" do
       assert_no_atoms_minted(fn name ->
-        run(%{"action" => "list_books", "identity" => %{name => "x"}, "fields" => ["id"]})
+        run(%{"action" => "destroy_author", "identity" => %{name => "x"}, "fields" => ["id"]})
       end)
     end
 

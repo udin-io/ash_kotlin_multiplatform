@@ -13,7 +13,7 @@ until #37 nothing had ever compiled it. Nothing here is published, consumed by
 the Elixir library, or wired into the app. The CI job that runs it is
 `kotlin-compile-gate` in `.github/workflows/ci.yml`.
 
-Two gates, because they catch different things:
+Two of its gates, and what each catches:
 
 | Gate                | Catches                                           | Filed as                     |
 | ------------------- | ------------------------------------------------- | ---------------------------- |
@@ -24,6 +24,10 @@ Two gates, because they catch different things:
 server sends, or whether a `SerializersModule` reaches the path that needs it.
 So the second gate decodes actual responses with the actual generated classes.
 
+A third step checks what the client sends. `mix
+ash_kotlin_multiplatform.live_roundtrip` serves a real Phoenix endpoint on
+loopback and runs `live/Live.kt`, which calls the generated functions against it.
+
 ## Running it
 
 ```sh
@@ -32,10 +36,12 @@ So the second gate decodes actual responses with the actual generated classes.
 MIX_ENV=test mix ash_kotlin_multiplatform.gen_kotlin_fixture
 MIX_ENV=test mix ash_kotlin_multiplatform.gen_roundtrip_fixture
 
-cd test/fixtures/kotlin_compile
-gradle compileKotlin
-gradle run
+(cd test/fixtures/kotlin_compile && gradle compileKotlin run)
+
+MIX_ENV=test mix ash_kotlin_multiplatform.live_roundtrip
 ```
+
+`bin/ci kotlin` runs the four in this order.
 
 You need a JDK 21 and Gradle 9.7 on the path. There is no committed wrapper —
 CI installs Gradle through `gradle/actions/setup-gradle`, which keeps a binary

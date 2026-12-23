@@ -48,12 +48,16 @@ defmodule AshKotlinMultiplatform.Codegen.ResourceSchemasTest do
           {"Summary", "a generic action return"},
           {"Cover", "a calculation"},
           {"SecretNote", "a relationship to an unpublished resource"},
-          {"VaultSeal", "a private relationship"},
           {"PrivateMeta", "a first aggregate over a private attribute"}
         ] do
       test "declares #{class}, reached through #{route}", %{kotlin: kotlin} do
         assert kotlin =~ "data class #{unquote(class)}("
       end
+    end
+
+    # No request can reach it, so the app gets no class for it.
+    test "declares no class for a type only a private relationship reaches", %{kotlin: kotlin} do
+      refute kotlin =~ "VaultSeal"
     end
 
     # #33 (owner): named after its resource, `BookMetaFormat`, not `Format`.

@@ -10,83 +10,8 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.TypeGenerators.MetadataTypes do
   Actions can expose specific metadata fields via the `show_metadata` option.
   """
 
-  alias AshKotlinMultiplatform.Codegen.TypeMapper
+  alias AshKotlinMultiplatform.Codegen.{ClientNames, TypeMapper}
   alias AshRpc.Case
-
-  @doc """
-  Generates `AshMetadata<T, M>`, the envelope a mutation with exposed metadata
-  returns, and its serializer.
-
-  Static: the same Kotlin for every application, emitted once per file.
-
-  A create, update or destroy that exposes metadata does not return the record.
-  The server wraps it: `%{data: record, metadata: %{...}}`. But only when some
-  metadata survives — it returns the bare record when `show_metadata` is empty, and
-  a client makes it empty by sending `metadataFields: []` or a field name the
-  DSL does not expose (`AshKotlinMultiplatform.Rpc.Runner.narrow_metadata_fields/2`).
-  Both shapes are reachable from one generated function, so the serializer reads
-  both rather than the declaration promising one.
-
-  The heuristic is "an object carrying both `data` and `metadata` is the
-  envelope". It misreads exactly one case: a resource that publishes attributes
-  called both `data` and `metadata`, fetched with the metadata narrowed away.
-  Nothing else can produce that pair, because the wrapped shape has no other
-  keys.
-  """
-  def generate_metadata_envelope_type do
-    """
-    // What a create, update or destroy that exposes metadata returns. The server
-    // wraps the record only while some metadata survives the client's
-    // `metadataFields` narrowing, so this reads the bare record too.
-    @Serializable(with = AshMetadataSerializer::class)
-    data class AshMetadata<T, M>(
-        val data: T,
-        val metadata: M? = null
-    )
-
-    class AshMetadataSerializer<T, M>(
-        private val data: KSerializer<T>,
-        private val metadata: KSerializer<M>
-    ) : KSerializer<AshMetadata<T, M>> {
-        override val descriptor: SerialDescriptor =
-            buildClassSerialDescriptor("AshMetadata", data.descriptor, metadata.descriptor)
-
-        override fun deserialize(decoder: Decoder): AshMetadata<T, M> {
-            val input = decoder as? JsonDecoder
-                ?: throw SerializationException("AshMetadata decodes from JSON only")
-            val json = input.decodeJsonElement()
-            val wrapped = json is JsonObject && json.containsKey("data") && json.containsKey("metadata")
-
-            return if (wrapped) {
-                val obj = json.jsonObject
-                AshMetadata(
-                    data = input.json.decodeFromJsonElement(this.data, obj["data"]!!),
-                    metadata = obj["metadata"]
-                        ?.takeIf { it !is JsonNull }
-                        ?.let { input.json.decodeFromJsonElement(this.metadata, it) }
-                )
-            } else {
-                AshMetadata(data = input.json.decodeFromJsonElement(this.data, json))
-            }
-        }
-
-        override fun serialize(encoder: Encoder, value: AshMetadata<T, M>) {
-            val output = encoder as? JsonEncoder
-                ?: throw SerializationException("AshMetadata encodes to JSON only")
-
-            output.encodeJsonElement(buildJsonObject {
-                put("data", output.json.encodeToJsonElement(data, value.data))
-                put(
-                    "metadata",
-                    value.metadata
-                        ?.let { output.json.encodeToJsonElement(metadata, it) }
-                        ?: JsonNull
-                )
-            })
-        }
-    }
-    """
-  end
 
   @doc """
   Gets the list of metadata fields that should be exposed for an RPC action.
@@ -161,6 +86,7 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.TypeGenerators.MetadataTypes do
 
     if metadata_enabled?(exposed_fields) do
       all_metadata_fields = Map.get(action, :metadata, [])
+      client_names = ClientNames.metadata(rpc_action_name)
 
       metadata_fields_to_include =
         Enum.filter(all_metadata_fields, fn metadata_field ->
@@ -176,26 +102,13 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.TypeGenerators.MetadataTypes do
 
           optional = Map.get(metadata_field, :allow_nil?, true)
 
-          # Check for mapped metadata field names
-          metadata_field_names = Map.get(rpc_action, :metadata_field_names, [])
-
-          mapped_name =
-            Keyword.get(metadata_field_names, metadata_field.name, metadata_field.name)
-
-          formatted_name = Case.snake_to_camel_case(mapped_name)
-
-          # Add @SerialName if the formatted name differs from the original
-          serial_name_annotation =
-            if to_string(mapped_name) != to_string(metadata_field.name) do
-              "    @SerialName(\"#{metadata_field.name}\")\n"
-            else
-              ""
-            end
+          {annotation, property} =
+            client_names |> Map.fetch!(metadata_field.name) |> ClientNames.property()
 
           if optional do
-            "#{serial_name_annotation}    val #{formatted_name}: #{kotlin_type}? = null"
+            "    #{annotation}val #{property}: #{kotlin_type}? = null"
           else
-            "#{serial_name_annotation}    val #{formatted_name}: #{kotlin_type}"
+            "    #{annotation}val #{property}: #{kotlin_type}"
           end
         end)
 
@@ -207,16 +120,6 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.TypeGenerators.MetadataTypes do
       """
     else
       ""
-    end
-  end
-
-  @doc """
-  Checks if an action has any metadata that can be exposed.
-  """
-  def action_has_metadata?(action) do
-    case Map.get(action, :metadata, []) do
-      [] -> false
-      _ -> true
     end
   end
 end

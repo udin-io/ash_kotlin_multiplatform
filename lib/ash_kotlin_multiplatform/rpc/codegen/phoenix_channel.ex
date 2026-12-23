@@ -42,6 +42,7 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.PhoenixChannel do
   it lives in another package and can change without this repository noticing.
   """
 
+  alias AshKotlinMultiplatform.Codegen.ClientNames
   alias AshKotlinMultiplatform.Rpc.Codegen.Helpers.PayloadBuilder
 
   @doc """
@@ -969,9 +970,9 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.PhoenixChannel do
             timeout: Long = 10000L
         ): RpcResult<JsonElement> {
             val payload = buildJsonObject {
-                put("action", action)
+                put("#{ClientNames.wire(:action)}", action)
                 input?.let { inp ->
-                    put("input", ashRpcJson.encodeToJsonElement(inp.mapValues { (_, v) ->
+                    put("#{ClientNames.wire(:input)}", ashRpcJson.encodeToJsonElement(inp.mapValues { (_, v) ->
                         when (v) {
                             is String -> JsonPrimitive(v)
                             is Number -> JsonPrimitive(v)
@@ -981,12 +982,12 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.PhoenixChannel do
                         }
                     }))
                 }
-                putJsonArray("fields") {
+                putJsonArray("#{ClientNames.wire(:fields)}") {
                     fields.forEach { field ->
                         add(ashFieldToJsonElement(field))
                     }
                 }
-                tenant?.let { put("tenant", it) }
+                tenant?.let { put("#{ClientNames.wire(:tenant)}", it) }
             }
 
             val push = channel.push("rpc", payload, timeout)
@@ -1002,7 +1003,7 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.PhoenixChannel do
                                 success = false,
                                 errors = listOf(AshRpcError(
                                     type = "deserialization_error",
-                                    message = "Failed to deserialize response: ${e.message}",
+                                    messageTemplate = "Failed to deserialize response: ${e.message}",
                                     shortMessage = "Deserialization failed"
                                 ))
                             )
@@ -1011,7 +1012,7 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.PhoenixChannel do
                         success = false,
                         errors = listOf(AshRpcError(
                             type = "empty_response",
-                            message = "Server returned empty response",
+                            messageTemplate = "Server returned empty response",
                             shortMessage = "Empty response"
                         ))
                     )
@@ -1025,7 +1026,7 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.PhoenixChannel do
                                 success = false,
                                 errors = listOf(AshRpcError(
                                     type = "error",
-                                    message = resp.toString(),
+                                    messageTemplate = resp.toString(),
                                     shortMessage = "RPC Error"
                                 ))
                             )
@@ -1034,7 +1035,7 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.PhoenixChannel do
                         success = false,
                         errors = listOf(AshRpcError(
                             type = "unknown_error",
-                            message = "Unknown error occurred",
+                            messageTemplate = "Unknown error occurred",
                             shortMessage = "Unknown error"
                         ))
                     )
@@ -1044,7 +1045,7 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.PhoenixChannel do
                         success = false,
                         errors = listOf(AshRpcError(
                             type = "timeout",
-                            message = "Request timed out after ${timeout}ms",
+                            messageTemplate = "Request timed out after ${timeout}ms",
                             shortMessage = "Timeout"
                         ))
                     )

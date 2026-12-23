@@ -110,7 +110,7 @@ private fun vectorDecodesAsDoubles(): String {
 // above proved Kotlin can read a JSON number array; it could not prove the
 // server ever sends one, because until #71 a vector reached the encoder as the
 // packed binary `%Ash.Vector{}` carries and raised Jason.EncodeError. This
-// reads a real response, so it fails if stage 4 stops formatting the value.
+// reads a real response, so it fails if the server stops formatting the value.
 private fun vectorFromARealResponse(): String {
     val todo = result("vector_attribute").dataAs<Todo>()!!
 
@@ -149,10 +149,9 @@ private fun argumentNamesOverride(): String {
 }
 
 // #71: an untyped map's keys are data, so a key stored as `created_by` comes
-// back as `created_by`. Stage 4 used to rename every key it walked, at every
-// depth, because it could not tell a field name from a map key. The typed
-// `settings` field next to it still gets its declared name camelCased, which is
-// the half that says this is a rule rather than an omission.
+// back as `created_by`. The typed `settings` field next to it still gets its
+// declared name camelCased, which is the half that says this is a rule rather
+// than an omission.
 private fun untypedMapKeysAreNotRenamed(): String {
     val todo = result("populated_untyped_map").dataAs<Todo>()!!
     val metadata = todo.metadata ?: throw AssertionError("metadata decoded as null")
@@ -295,10 +294,10 @@ private fun otherResourceActionResultDecodes(): String {
     return "author=$author"
 }
 
-// #88: with no `fields`, a generic action answered with the fields of Book, the
-// resource that owns it. `ashRpcJson` ignores unknown keys, so each response
-// below decoded with a null where the value belonged, and no error. A non-null
-// value proves the server sent the returned type's own fields.
+// #88: the `fields` a generic action's generated function starts with are the
+// returned type's own, not those of Book, the resource that owns the action.
+// `ashRpcJson` ignores unknown keys, so wrong ones would decode to a null with no
+// error; a value proves the right ones.
 private fun embeddedActionDefaultFieldsDecode(): String {
     val summary = typed<Summary>("embedded_action_default_fields").data!!
 
@@ -327,9 +326,8 @@ private fun otherResourceActionDefaultFieldsDecode(): String {
     return "author=$author"
 }
 
-// #95: a generic action returning a `:struct` with declared fields, sent with
-// no `fields`, answered with Book's keys, all null. `bookStats` returns
-// `RpcResult<JsonElement>`, so the check reads the JSON's keys and values.
+// #95: a generic action returning a `:struct` with declared fields. `bookStats`
+// returns `RpcResult<JsonElement>`, so the check reads the JSON's keys and values.
 private fun typedStructActionDefaultFieldsDecode(): String {
     val data = typed<JsonElement>("typed_struct_action_default_fields").data!!.jsonObject
 
@@ -362,10 +360,9 @@ private fun unpublishedResourceAttributeDecodes(): String {
     return "book=$book"
 }
 
-// #96: a generic action returning a union, sent with no `fields`, answered
-// `"data": null`. A union outside a resource attribute is a `JsonElement`, so
-// the check reads the JSON: one key, the active member's name, and under it
-// that member's own fields.
+// #96: a generic action returning a union. A union outside a resource attribute
+// is a `JsonElement`, so the check reads the JSON: one key, the active member's
+// name, and under it that member's own fields.
 private fun unionActionDefaultFieldsDecode(): String {
     val data = typed<JsonElement>("union_action_default_fields").data!!.jsonObject
 
@@ -380,8 +377,8 @@ private fun unionActionDefaultFieldsDecode(): String {
     return "data=$data"
 }
 
-// #96: the list sent `"data": []`, so every item was dropped. Each item now
-// carries its own member, one per default the runner gives a member type: an
+// #96: the list keeps every item. Each
+// carries its own member, one per default a member type gets: an
 // embedded resource its public attributes, a typed map its declared fields, a
 // scalar the value.
 private fun unionListActionDefaultFieldsDecode(): String {
@@ -425,34 +422,49 @@ private fun errorDecodes(): String {
     return "shortMessage=${error.shortMessage}"
 }
 
-// #24: the server sends no class discriminator, so `valid` has to be one.
+// #24: the server sends no class discriminator, so `success` has to be one. Read
+// from any other key, every valid form decodes as an invalid one.
 private fun validationDecodes(): String {
     val valid = ashRpcJson.decodeFromJsonElement<ValidationResult>(response("validation_valid"))
     val invalid = ashRpcJson.decodeFromJsonElement<ValidationResult>(response("validation_invalid"))
 
     expect("valid", valid is ValidationValid, true)
     expect("invalid", invalid is ValidationInvalid, true)
-    // #28: the core's value for a missing required attribute. #61: the field
-    // it names survives the decode.
+    // #61: the field it names survives the decode.
     val error = (invalid as ValidationInvalid).errors.single()
     expect("invalid.shortMessage", error.shortMessage, "Required field")
-    expect("invalid.field", error.field, "title")
+    expect("invalid.fields", error.fields, listOf("title"))
 
     return "valid=${valid::class.simpleName} invalid=${invalid::class.simpleName}"
 }
 
-// #28, #61: an error names the failing field, and `vars` holds a number. Before
-// #28 `AshRpcError` had no `field` and typed `vars` as strings.
+// #28, #61: an error names the failing field, and `vars` holds a number.
 private fun invalidAttributeDecodes(): String {
     val error = result("invalid_attribute").errors!!.single()
 
     expect("type", error.type, "invalid_attribute")
     expect("message", error.message, "length must be greater than or equal to 3")
-    expect("field", error.field, "title")
     expect("fields", error.fields, listOf("title"))
     expect("vars.min", error.vars["min"]?.jsonPrimitive?.int, 3)
 
-    return "field=${error.field} vars=${error.vars}"
+    return "fields=${error.fields} vars=${error.vars}"
+}
+
+// #152: `message` arrives with %{name} places, and `vars` holds what goes in
+// them. `path` may hold a number.
+private fun errorMessageIsFilledIn(): String {
+    val message = typed<Author>("get_by_missing_field").errors!!.single().message
+
+    expect("message", message, "Required getBy fields are missing: id")
+
+    val nested = ashRpcJson.decodeFromString<AshRpcError>(
+        """{"type":"x","message":"%{names} of %{limit}, %{gone}","vars":{"names":["a","b"],"limit":2},"path":["tags",1]}"""
+    )
+
+    expect("filled in", nested.message, "a, b of 2, %{gone}")
+    expect("path", nested.path, listOf("tags", "1"))
+
+    return "message=$message"
 }
 
 // #28: an error the client may not see carries the id the server log shares.
@@ -477,16 +489,26 @@ private fun sparseFieldsetDecodes(): String {
     return "id=${authors.single().id} name=${authors.single().name}"
 }
 
-// #24: action metadata arrives inside `data`, not beside it, so RpcResult
-// declares no top-level metadata property.
-private fun actionMetadataLandsInsideData(): String {
-    val result = result("action_metadata")
-    val data = result.data!!.jsonObject
+// #152: action metadata arrives beside `data`, so `data` is the record itself.
+private fun actionMetadataLandsBesideData(): String {
+    val result = typed<Event>("action_metadata")
+    val metadata = result.metadataAs<RegisterEventMetadata>()!!
 
-    expect("top-level keys", response("action_metadata").jsonObject.keys.sorted(), listOf("data", "success"))
-    expect("registeredAt", data["metadata"]?.jsonObject?.get("registeredAt")?.jsonPrimitive?.content, "2026-01-01T00:00:00Z")
+    expect("name", result.data!!.name, "Launch")
+    expect("registeredAt", metadata.registeredAt.toString(), "2026-01-01T00:00:00Z")
+    expect("confirmationCode", metadata.confirmationCode, "AKM-1")
 
-    return "data keys=${data.keys}"
+    return "name=${result.data.name} registeredAt=${metadata.registeredAt} confirmationCode=${metadata.confirmationCode}"
+}
+
+// The same function when the client asks for none of the metadata.
+private fun noMetadataDecodesTheSameRecord(): String {
+    val result = typed<Event>("metadata_narrowed_away")
+
+    expect("metadata", result.metadataAs<RegisterEventMetadata>(), null)
+    expect("name", result.data!!.name, "Launch")
+
+    return "name=${result.data.name} metadata=${result.metadata}"
 }
 
 // #22: every generated function used to return the same untyped RpcResult. Each
@@ -581,33 +603,7 @@ private fun typedDestroyDecodes(): String {
     return "name=${author.name}"
 }
 
-// A mutation that exposes metadata returns the record wrapped beside it.
-private fun typedMetadataEnvelopeDecodes(): String {
-    val envelope = typed<AshMetadata<Event, RegisterEventMetadata>>("action_metadata").data!!
-    val metadata = envelope.metadata!!
-
-    expect("data.name", envelope.data.name, "Launch")
-    expect("metadata.registeredAt", metadata.registeredAt.toString(), "2026-01-01T00:00:00Z")
-    expect("metadata.confirmationCode", metadata.confirmationCode, "AKM-1")
-
-    return "data.name=${envelope.data.name} registeredAt=${metadata.registeredAt} confirmationCode=${metadata.confirmationCode}"
-}
-
-// ...but only while some metadata survives the client's narrowing. With
-// `metadataFields: []` the server sends the bare record from the same function,
-// so the same type has to read that too.
-private fun typedMetadataEnvelopeReadsTheBareRecord(): String {
-    val envelope = typed<AshMetadata<Event, RegisterEventMetadata>>("metadata_narrowed_away").data!!
-
-    expect("metadata", envelope.metadata, null)
-    expect("data.name", envelope.data.name, "Launch")
-
-    return "data.name=${envelope.data.name} metadata=${envelope.metadata}"
-}
-
-// #25: the rpc_action options the shared core already honoured and the DSL
-// never declared. Every shape below is new to the wire, because a get? read had
-// no way to say which record it wanted and so ran as a list read.
+// #25: the rpc_action options.
 
 // The lookup class the config declares is what puts the key on the wire, and
 // the server accepts exactly one spelling of it. The fixture's `get_by_hit` was
@@ -709,17 +705,19 @@ fun main() {
     check("#84 #87 an embedded action argument encodes and RpcResult<Summary> decodes", ::embeddedActionResultDecodes)
     check("#87 a list of embedded resources decodes into RpcResult<List<Summary>>", ::embeddedListActionResultDecodes)
     check("#87 another resource decodes into RpcResult<Author>, not Book", ::otherResourceActionResultDecodes)
-    check("#88 no fields: RpcResult<Summary> decodes a non-null label", ::embeddedActionDefaultFieldsDecode)
-    check("#88 no fields: RpcResult<List<Summary>> decodes non-null labels", ::embeddedListActionDefaultFieldsDecode)
-    check("#88 no fields: RpcResult<Author> decodes Author's fields, not Book's", ::otherResourceActionDefaultFieldsDecode)
-    check("#95 no fields: a typed :struct result carries its own keys, not Book's", ::typedStructActionDefaultFieldsDecode)
-    check("#96 no fields: a union result carries the active member's own fields", ::unionActionDefaultFieldsDecode)
-    check("#96 no fields: a list of unions keeps every item, each by its member", ::unionListActionDefaultFieldsDecode)
+    check("#88 default fields: RpcResult<Summary> decodes a non-null label", ::embeddedActionDefaultFieldsDecode)
+    check("#88 default fields: RpcResult<List<Summary>> decodes non-null labels", ::embeddedListActionDefaultFieldsDecode)
+    check("#88 default fields: RpcResult<Author> decodes Author's fields, not Book's", ::otherResourceActionDefaultFieldsDecode)
+    check("#95 default fields: a typed :struct result carries its own keys, not Book's", ::typedStructActionDefaultFieldsDecode)
+    check("#96 default fields: a union result carries the active member's own fields", ::unionActionDefaultFieldsDecode)
+    check("#96 default fields: a list of unions keeps every item, each by its member", ::unionListActionDefaultFieldsDecode)
     check("#92 an unpublished resource return decodes into RpcResult<JsonElement>", ::unpublishedResourceActionDecodes)
     check("#91 an unpublished resource field decodes into JsonElement", ::unpublishedResourceAttributeDecodes)
     check("#24 validation results decode", ::validationDecodes)
     check("#24 sparse fieldset decodes", ::sparseFieldsetDecodes)
-    check("#24 action metadata lands inside data", ::actionMetadataLandsInsideData)
+    check("#152 action metadata lands beside data", ::actionMetadataLandsBesideData)
+    check("#152 no metadata asked for decodes the same record", ::noMetadataDecodesTheSameRecord)
+    check("#152 an error's message is filled in from its vars", ::errorMessageIsFilledIn)
     check("#22 create decodes into RpcResult<Author>", ::typedCreateDecodes)
     check("#22 read decodes a bare array into AshPage<Author>", ::typedListDecodesABareArray)
     check("#22 read decodes an offset page into AshPage<Author>", ::typedOffsetPageDecodes)
@@ -727,8 +725,6 @@ fun main() {
     check("#22 get decodes into RpcResult<Author>", ::typedGetDecodes)
     check("#22 a get miss decodes through the same typed result", ::typedGetMissDecodes)
     check("#22 destroy decodes the destroyed record", ::typedDestroyDecodes)
-    check("#22 metadata envelope decodes into AshMetadata<Event, RegisterEventMetadata>", ::typedMetadataEnvelopeDecodes)
-    check("#22 the same envelope reads the bare record", ::typedMetadataEnvelopeReadsTheBareRecord)
     check("#25 getBy encodes the key the server reads", ::getByEncodesTheKeyTheServerReads)
     check("#25 a get_by read decodes one record, not a list", ::getByHitDecodesOneRecord)
     check("#25 not_found_error? false decodes a null", ::notFoundErrorFalseDecodesANull)

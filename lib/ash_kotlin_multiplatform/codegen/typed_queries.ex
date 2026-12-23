@@ -49,7 +49,6 @@ defmodule AshKotlinMultiplatform.Codegen.TypedQueries do
   """
 
   alias AshKotlinMultiplatform.Codegen.{ClientNames, TypeMapper}
-  alias AshRpc.FieldFormatter
 
   @doc """
   Generates typed query types and constants for the given typed queries.
@@ -434,7 +433,7 @@ defmodule AshKotlinMultiplatform.Codegen.TypedQueries do
     do: ClientNames.field(resource, name)
 
   defp format_field_for_client(name, _resource),
-    do: FieldFormatter.format_field_name(name, AshKotlinMultiplatform.output_field_formatter())
+    do: ClientNames.wire(name)
 
   defp atom_to_camel_case(atom) do
     atom

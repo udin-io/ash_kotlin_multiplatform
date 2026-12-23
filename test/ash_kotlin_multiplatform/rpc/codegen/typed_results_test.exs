@@ -64,8 +64,6 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.TypedResultsTest do
     end
 
     test "a destroy returns the destroyed record, not a boolean" do
-      # `Pipeline.execute_destroy_action/3` bulk-destroys with
-      # `return_records?: true` and hands back the record.
       assert signature(Author, :destroy, :destroy_author) =~ "): RpcResult<Author> {"
     end
 
@@ -75,13 +73,8 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.TypedResultsTest do
       assert signature(Author, :read, :list_authors) =~ "): RpcResult<AshPage<Author>> {"
     end
 
-    test "a mutation that exposes metadata returns the envelope the server wraps it in" do
+    test "a mutation that exposes metadata returns the record, with the metadata beside it" do
       assert signature(Event, :register, :register_event) =~
-               "): RpcResult<AshMetadata<Event, RegisterEventMetadata>> {"
-    end
-
-    test "a mutation with the metadata switched off returns the record itself" do
-      assert signature(Event, :register, :register_event, %{show_metadata: false}) =~
                "): RpcResult<Event> {"
     end
 
@@ -184,7 +177,7 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.TypedResultsTest do
       refute kotlin =~ "ListAuthorsOffsetResult"
       refute kotlin =~ "ListAuthorsPaginatedResult"
       assert kotlin =~ "data class AshPage<T>("
-      assert kotlin =~ "data class AshMetadata<T, M>("
+      refute kotlin =~ "AshMetadata"
     end
   end
 end

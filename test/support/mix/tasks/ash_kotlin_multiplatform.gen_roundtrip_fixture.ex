@@ -37,7 +37,7 @@ defmodule Mix.Tasks.AshKotlinMultiplatform.GenRoundtripFixture do
   use Mix.Task
 
   alias AshKotlinMultiplatform.Codegen.DefaultFields
-  alias AshKotlinMultiplatform.Rpc.Runner
+  alias AshKotlinMultiplatform.Test.Requests
   alias AshKotlinMultiplatform.Test.Todo
 
   @output "test/fixtures/kotlin_compile/roundtrip/responses.json"
@@ -107,8 +107,7 @@ defmodule Mix.Tasks.AshKotlinMultiplatform.GenRoundtripFixture do
   # point: #51 measured that an absent or `null` map decodes and a populated one
   # does not.
   defp populated_untyped_map do
-    call(%{
-      "action" => "create_todo",
+    defaults("create_todo", %{
       "input" => %{
         "title" => "Ship it",
         "metadata" => %{
@@ -126,14 +125,10 @@ defmodule Mix.Tasks.AshKotlinMultiplatform.GenRoundtripFixture do
     })
   end
 
-  # A populated `:vector`. Until #71 this response could not be produced at all:
-  # stage 4 renamed field names and never formatted a value, so `%Ash.Vector{}`
-  # reached `Jason` as its packed binary and raised `Jason.EncodeError`. The
-  # entry exists to prove the array on the wire decodes into the `List<Double>`
-  # #30 declared, which is the other half of that pair.
+  # A populated `:vector`: the server sends its numbers as an array, which has to
+  # decode into the `List<Double>` the client declares (#71, #30).
   defp vector_attribute do
-    call(%{
-      "action" => "create_todo",
+    defaults("create_todo", %{
       "input" => %{"title" => "Index me", "embedding" => [0.25, -1.5, 3.0]}
     })
   end
@@ -168,7 +163,7 @@ defmodule Mix.Tasks.AshKotlinMultiplatform.GenRoundtripFixture do
   # the manifest finds (#84). The Kotlin side encodes the `SummaryOpts` it sends
   # and decodes the `Summary` it gets back, so both generated classes meet a real
   # server. This one names its `fields`; `embedded_action_default_fields` below
-  # sends none.
+  # sends the generated ones.
   defp embedded_action_result do
     call(%{
       "action" => "summarize_book",
@@ -189,20 +184,18 @@ defmodule Mix.Tasks.AshKotlinMultiplatform.GenRoundtripFixture do
     call(%{"action" => "sample_author", "fields" => ["id", "name"]})
   end
 
-  # The three generic actions above with no `fields`. Before #88 each response
-  # carried Book's keys, nearly all null, and `ashRpcJson` ignores unknown keys,
-  # so Kotlin decoded `Summary(label=null)` with no error. These entries carry
-  # the returned type's own fields.
+  # The three generic actions above with the `fields` their generated functions
+  # start with: the returned type's own, never Book's (#88).
   defp embedded_action_default_fields do
-    call(%{"action" => "summarize_book", "input" => %{"opts" => %{"label" => "Short"}}})
+    defaults("summarize_book", %{"input" => %{"opts" => %{"label" => "Short"}}})
   end
 
   defp embedded_list_action_default_fields do
-    call(%{"action" => "summarize_all"})
+    defaults("summarize_all")
   end
 
   defp other_resource_action_default_fields do
-    call(%{"action" => "sample_author"})
+    defaults("sample_author")
   end
 
   # #91, #92: `Secret` is in no `kotlin_rpc` block, so the generated file
@@ -210,7 +203,7 @@ defmodule Mix.Tasks.AshKotlinMultiplatform.GenRoundtripFixture do
   # are both `JsonElement`, and these two responses carry a populated `Secret`
   # into each.
   defp unpublished_resource_action_default_fields do
-    call(%{"action" => "reveal_secret"})
+    defaults("reveal_secret")
   end
 
   defp unpublished_resource_attribute do
@@ -228,55 +221,44 @@ defmodule Mix.Tasks.AshKotlinMultiplatform.GenRoundtripFixture do
   # and a tuple each decoded to an exception while the generated class read a
   # shape the server never sends.
   defp union_and_tuple_attributes do
-    call(%{
-      "action" => "create_todo",
+    defaults("create_todo", %{
       "input" => %{
         "title" => "Ship it",
-        "content" => "Hello",
+        "content" => %{"text" => "Hello"},
         "position" => %{"x" => 1, "y" => 2}
-      },
-      "fields" => DefaultFields.for_action(Todo, :create)
+      }
     })
   end
 
   defp typed_map_union_member do
-    call(%{
-      "action" => "create_todo",
-      "input" => %{"title" => "Ship it", "content" => %{"body" => "Hi"}},
-      "fields" => DefaultFields.for_action(Todo, :create)
+    defaults("create_todo", %{
+      "input" => %{"title" => "Ship it", "content" => %{"note" => %{"body" => "Hi"}}}
     })
   end
 
-  # A generic action returning a `:struct` with declared fields, no `fields`.
-  # Before #95 the response carried Book's keys, all null; the generated
-  # function returns `RpcResult<JsonElement>`, so Kotlin decoded that without
-  # complaint.
+  # A generic action returning a `:struct` with declared fields (#95).
   defp typed_struct_action_default_fields do
-    call(%{"action" => "book_stats"})
+    defaults("book_stats")
   end
 
-  # A generic action returning a union, no `fields`. Before #96 the single sent
-  # `"data": null` and the list sent `"data": []`, whatever the active member
-  # was, so nothing on the Kotlin side could tell a working union from a
-  # missing one. Each entry now carries the active member's own fields, which
-  # is what the checks in `Roundtrip.kt` assert key by key.
+  # A generic action returning a union. Each entry carries the active member's
+  # own fields, which is what the checks in `Roundtrip.kt` assert key by key (#96).
   #
   # `member` is `tally`, the typed-map member: it is the one whose keys are
   # camelCased on the way out, so a check on `bookCount` proves the member's
   # declared fields reached the wire and not the member's raw map.
   defp union_action_default_fields do
-    call(%{"action" => "book_note", "input" => %{"member" => "tally"}})
+    defaults("book_note", %{"input" => %{"member" => "tally"}})
   end
 
   defp union_list_action_default_fields do
-    call(%{"action" => "book_notes"})
+    defaults("book_notes")
   end
 
   # Every date and time shape Event declares, so both `:datetime_library`
   # settings decode a real ISO-8601 string rather than a null.
   defp date_fields do
-    call(%{
-      "action" => "create_event",
+    defaults("create_event", %{
       "input" => %{
         "name" => "Launch",
         "startsOn" => "2026-01-01",
@@ -286,11 +268,10 @@ defmodule Mix.Tasks.AshKotlinMultiplatform.GenRoundtripFixture do
     })
   end
 
-  # Action metadata arrives *inside* `data`, not beside it (#24). The fixture
-  # carries the proof so the Kotlin side can assert where it actually landed.
+  # Action metadata arrives beside `data`. The fixture carries the proof so the
+  # Kotlin side can assert where it landed.
   defp action_metadata do
-    call(%{
-      "action" => "register_event",
+    defaults("register_event", %{
       "input" => %{"name" => "Launch"},
       "metadataFields" => ["registeredAt", "confirmationCode"]
     })
@@ -308,13 +289,9 @@ defmodule Mix.Tasks.AshKotlinMultiplatform.GenRoundtripFixture do
     call(%{"action" => "list_authors", "fields" => ["name"]})
   end
 
-  # The same action as `action_metadata`, with the client narrowing the metadata
-  # away. `Pipeline.add_mutation_metadata/3` then returns the bare record rather
-  # than the `%{data:, metadata:}` envelope, so one generated function produces
-  # two shapes and `AshMetadata<T, M>` has to read both (#22).
+  # The same action as `action_metadata`, with the client asking for none of it.
   defp metadata_narrowed_away do
-    call(%{
-      "action" => "register_event",
+    defaults("register_event", %{
       "input" => %{"name" => "Launch"},
       "metadataFields" => []
     })
@@ -324,23 +301,22 @@ defmodule Mix.Tasks.AshKotlinMultiplatform.GenRoundtripFixture do
   # type a generated function can name is decoded from something the server
   # really sent. Ordered: the reads count the rows the creates before them left.
   defp typed_results do
-    author = call(%{"action" => "create_author", "input" => author_input("Typed One")})
-    call(%{"action" => "create_author", "input" => author_input("Typed Two")})
-    doomed = call(%{"action" => "create_author", "input" => author_input("Doomed")})
+    author = defaults("create_author", %{"input" => author_input("Typed One")})
+    defaults("create_author", %{"input" => author_input("Typed Two")})
+    doomed = defaults("create_author", %{"input" => author_input("Doomed")})
 
     [
       {"typed_create", author},
-      {"typed_list", call(%{"action" => "list_authors"})},
+      {"typed_list", defaults("list_authors")},
       {"typed_offset_page",
-       call(%{"action" => "list_authors", "page" => %{"limit" => 2, "count" => true}})},
-      {"typed_keyset_page", call(%{"action" => "keyset_authors", "page" => %{"limit" => 2}})},
-      {"typed_get", call(%{"action" => "get_author", "input" => %{"id" => id(author)}})},
+       defaults("list_authors", %{"page" => %{"limit" => 2, "count" => true}})},
+      {"typed_keyset_page", defaults("keyset_authors", %{"page" => %{"limit" => 2}})},
+      {"typed_get", defaults("get_author", %{"input" => %{"id" => id(author)}})},
       {"typed_get_miss",
-       call(%{
-         "action" => "get_author",
+       defaults("get_author", %{
          "input" => %{"id" => "00000000-0000-0000-0000-000000000000"}
        })},
-      {"typed_destroy", call(%{"action" => "destroy_author", "identity" => id(doomed)})}
+      {"typed_destroy", defaults("destroy_author", %{"identity" => id(doomed)})}
     ]
   end
 
@@ -356,15 +332,13 @@ defmodule Mix.Tasks.AshKotlinMultiplatform.GenRoundtripFixture do
     author_id = id(created)
 
     [
-      {"get_by_hit", call(%{"action" => "fetch_author", "getBy" => %{"id" => author_id}})},
-      {"get_by_null",
-       call(%{"action" => "find_author", "getBy" => %{"email" => "nobody@e.com"}})},
-      {"get_by_missing_field", call(%{"action" => "fetch_author"})},
+      {"get_by_hit", defaults("fetch_author", %{"getBy" => %{"id" => author_id}})},
+      {"get_by_null", defaults("find_author", %{"getBy" => %{"email" => "nobody@e.com"}})},
+      {"get_by_missing_field", defaults("fetch_author")},
       {"get_by_unexpected_field",
-       call(%{"action" => "fetch_author", "getBy" => %{"id" => author_id, "email" => "x@e.com"}})},
-      {"filter_refused",
-       call(%{"action" => "list_books_unfiltered", "filter" => %{"title" => "Dune"}})},
-      {"sort_refused", call(%{"action" => "list_books_fixed_order", "sort" => "title"})}
+       defaults("fetch_author", %{"getBy" => %{"id" => author_id, "email" => "x@e.com"}})},
+      {"filter_refused", defaults("list_books_unfiltered", %{"filter" => %{"title" => "Dune"}})},
+      {"sort_refused", defaults("list_books_fixed_order", %{"sort" => "title"})}
     ]
   end
 
@@ -385,15 +359,18 @@ defmodule Mix.Tasks.AshKotlinMultiplatform.GenRoundtripFixture do
   end
 
   defp invalid_attribute do
-    call(%{"action" => "create_fault", "input" => %{"title" => "ab"}})
+    defaults("create_fault", %{"input" => %{"title" => "ab"}})
   end
 
   # An action that runs and returns a malformed vector, which raises while the
   # server formats it. The reply carries the id of the server's log line.
   defp logged_error do
-    call(%{"action" => "fault_bad_vector"})
+    defaults("fault_bad_vector")
   end
 
-  defp call(params), do: Runner.run_action(:ash_kotlin_multiplatform, params)
-  defp validate(params), do: Runner.validate_action(:ash_kotlin_multiplatform, params)
+  defp call(params), do: Requests.run(params)
+  defp validate(params), do: Requests.validate(params)
+
+  # With the `fields` the generated config starts with.
+  defp defaults(action, params \\ %{}), do: Requests.run_with_default_fields(action, params)
 end

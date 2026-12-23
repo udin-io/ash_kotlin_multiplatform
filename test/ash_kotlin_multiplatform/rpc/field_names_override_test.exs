@@ -18,12 +18,9 @@ defmodule AshKotlinMultiplatform.Rpc.FieldNamesOverrideTest do
   shape exactly — code that compiles and then decodes nothing — so both halves
   are asserted here as one pair.
 
-  The key type matters as much as the key text. `Info.kotlin_field_names/1`
-  returns the DSL's keyword list, whose values are atoms, while every other key
-  in a payload is a string from `FieldFormatter.format_field_name/2`. An atom
-  key encodes to the right JSON but fails `Map.get(data, "addressLine1")`, so
-  the payload would be correct on the wire and wrong in Elixir. The assertion
-  below names the type deliberately.
+  The DSL stores an override as an atom. An atom key encodes to the right JSON and
+  still fails `Map.get(data, "addressLine1")` in Elixir, so the assertion below
+  names the type.
   """
   use ExUnit.Case, async: true
 
@@ -108,12 +105,11 @@ defmodule AshKotlinMultiplatform.Rpc.FieldNamesOverrideTest do
       })
     end
 
-    test "takes the override's value, whichever key comes first" do
-      assert %{"success" => true, "data" => %{"addressLine1" => "mapped"}} =
+    test "is refused, naming the raw name" do
+      assert %{"success" => false, "errors" => [error]} =
                create_with(%{"addressLine1" => "mapped", "address_line_1" => "raw"})
 
-      assert %{"success" => true, "data" => %{"addressLine1" => "mapped"}} =
-               create_with(%{"address_line_1" => "raw", "addressLine1" => "mapped"})
+      assert %{"type" => "unknown_input", "vars" => %{"field" => "address_line_1"}} = error
     end
   end
 
