@@ -19,8 +19,7 @@ defmodule AshKotlinMultiplatform.Test.OverrideManifest do
   decoration that exists nowhere but here.
 
   Keys `put/1` does not name fall through to
-  `AshKotlinMultiplatform.Test.Manifest`, so `:rpc_action_lookup` keeps naming
-  the real entrypoints while `:manifest` is tampered with.
+  `AshKotlinMultiplatform.Test.Manifest`.
   """
 
   @overrides :test_override_manifest

@@ -77,12 +77,9 @@ defmodule AshKotlinMultiplatform.Test.Book do
       attribute_public? true
     end
 
-    # Private on purpose. `Ash.Info.Manifest.Generator.generate/1` defaults
-    # `:include_private_relationships?` to false, so this relationship is in no
-    # manifest built with the defaults — which is how `ash_introspection`
-    # shipped a `relationship/3` that answered nil where `Ash.Resource.Info`
-    # answers the relationship. This is the fixture that fails if
-    # `BuildManifest` ever stops passing the option.
+    # Private on purpose, and to a resource `kotlin_rpc` publishes: `ash_rpc`
+    # serves whatever the manifest holds, so this is what a client could select
+    # if `BuildManifest` ever passed `include_private_relationships?`.
     belongs_to :editor, AshKotlinMultiplatform.Test.Author do
       public? false
       attribute_public? false
@@ -287,7 +284,7 @@ defmodule AshKotlinMultiplatform.Test.Book do
     create :create do
       primary? true
       # `extra` is accepted so a test can store a union and read it back
-      # through `list_books`, which is the read half of ash_introspection #84.
+      # through `list_books`.
       #
       # `secret_ref` is accepted so the round-trip gate can send a `Secret` and
       # decode it back through the `JsonElement` field (#91).

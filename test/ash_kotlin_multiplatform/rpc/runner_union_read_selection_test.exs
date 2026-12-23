@@ -7,14 +7,9 @@ defmodule AshKotlinMultiplatform.Rpc.RunnerUnionReadSelectionTest do
   A read that selects a union attribute's nested member fields gets those
   fields, not `null`.
 
-  This is the other half of ash_introspection #84, fixed in 0.5.1:
-  `FieldSelector` keyed a nested union member entry by its wire name while
-  `ResultProcessor` matches a member against the atom `%Ash.Union{type:}`
-  carries, so `Book.extra` came back `null` from a single record and dropped
-  from a list.
-
-  The fix is upstream, so this test guards the floor rather than any code in
-  this repository. A downgrade to 0.5.0 fails it.
+  A union member matched by the wrong name comes back `null` from a single record
+  and drops out of a list, with no error. The fix is in `ash_rpc`, so this test
+  guards its version.
   """
   use ExUnit.Case, async: false
 

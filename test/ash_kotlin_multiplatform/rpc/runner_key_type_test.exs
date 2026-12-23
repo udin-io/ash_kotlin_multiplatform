@@ -4,75 +4,26 @@
 
 defmodule AshKotlinMultiplatform.Rpc.RunnerKeyTypeTest do
   @moduledoc """
-  Issue #77 through `Runner.run_action/3`: the shape of a parsed map follows
-  the request, never the atom table.
-
-  `Ash.Page.page_opts/1` rejects an unknown page option by inspecting what it
-  was handed, so its exception's message shows a parsed map's key types. The
-  client reads a fixed text instead, so these tests serve the action under a
-  domain with `show_raised_errors?`, which sends the exception's own message.
+  The answer to a request never depends on which names the VM has already made
+  atoms of (#77).
 
   These cases are synchronous: `String.to_atom/1` here would otherwise change
   what a concurrent module sees.
   """
   use ExUnit.Case, async: false
 
-  alias AshKotlinMultiplatform.Manifest
-  alias AshKotlinMultiplatform.Manifest.Entrypoints
-  alias AshKotlinMultiplatform.Rpc.Runner
-  alias AshKotlinMultiplatform.Test
+  import AshKotlinMultiplatform.Test.Requests
 
-  defp run(params), do: Runner.run_action(:ash_kotlin_multiplatform, params)
-
-  defp message_of(%{"errors" => [%{"message" => message} | _]}), do: message
+  defp message_of(%{"errors" => [error | _]}), do: text(error)
   defp message_of(_response), do: ""
 
-  defp page_error_message(key), do: page_error_message_for(%{"limit" => 2, key => 1})
+  test "an unknown page key is refused the same way when it is already an atom" do
+    _ = String.to_atom("page_key_type_interned")
 
-  defp page_error_message_for(page) do
-    assert %{"success" => false, "errors" => [%{"message" => message}]} =
-             run(%{"action" => "list_authors", "page" => page, "fields" => ["id"]})
+    for key <- ["page_key_type_interned", "page_key_type_fresh_zz"] do
+      params = %{"action" => "list_authors", "page" => %{key => 1}, "fields" => ["id"]}
 
-    message
-  end
-
-  describe "an unknown page key" do
-    setup do
-      original = Application.fetch_env!(:ash_kotlin_multiplatform, :manifest)
-
-      lookup =
-        Test.Manifest
-        |> Manifest.rpc_action_lookup()
-        |> Map.update!("list_authors", fn entrypoint ->
-          put_in(entrypoint.config[Entrypoints.namespace()].domain, Test.RaisedErrorsDomain)
-        end)
-
-      Test.OverrideManifest.put(%{rpc_action_lookup: lookup})
-      Application.put_env(:ash_kotlin_multiplatform, :manifest, Test.OverrideManifest)
-
-      on_exit(fn ->
-        Test.OverrideManifest.clear()
-        Application.put_env(:ash_kotlin_multiplatform, :manifest, original)
-      end)
-    end
-
-    test "reaches Ash as a string even when the VM has interned it" do
-      _ = String.to_atom("page_key_type_probe")
-
-      message = page_error_message("page_key_type_probe")
-
-      assert message =~ ~s({"page_key_type_probe", 1})
-      refute message =~ "{:page_key_type_probe, 1}"
-    end
-
-    test "reads the same whether or not the VM has interned it" do
-      _ = String.to_atom("page_key_type_interned")
-
-      interned = page_error_message("page_key_type_interned")
-      fresh = page_error_message("page_key_type_fresh_zz")
-
-      assert String.replace(interned, "page_key_type_interned", "NAME") ==
-               String.replace(fresh, "page_key_type_fresh_zz", "NAME")
+      assert message_of(run(params)) == "Unknown pagination keys: #{key}"
     end
   end
 
@@ -83,31 +34,29 @@ defmodule AshKotlinMultiplatform.Rpc.RunnerKeyTypeTest do
     end
   end
 
-  describe "the page option names the runner resolves" do
-    test "are exactly the ones Ash declares" do
-      declared =
-        (Keyword.keys(Ash.Page.Keyset.page_opts()) ++ Keyword.keys(Ash.Page.Offset.page_opts()))
-        |> Enum.uniq()
-        |> Enum.sort()
-
-      assert declared == [:after, :before, :count, :filter, :limit, :offset]
-    end
-
-    test "each one reaches Ash as its own option rather than as an unknown key" do
+  describe "the page options" do
+    test "are the five a client may name" do
       for {name, value} <- [
             {"after", "cursor"},
             {"before", "cursor"},
             {"count", true},
-            {"filter", nil},
             {"limit", 2},
             {"offset", 0}
           ] do
         response =
           run(%{"action" => "list_authors", "page" => %{name => value}, "fields" => ["id"]})
 
-        refute message_of(response) =~ "is not a valid page option",
+        refute message_of(response) =~ "Unknown pagination keys",
                "#{name} was rejected as an unknown page option"
       end
+    end
+
+    # Ash declares it too, for its own use. A client's filter belongs in `filter`,
+    # where the action's switch applies.
+    test "do not include Ash's own filter" do
+      params = %{"action" => "list_authors", "page" => %{"filter" => %{}}, "fields" => ["id"]}
+
+      assert message_of(run(params)) == "Unknown pagination keys: filter"
     end
   end
 

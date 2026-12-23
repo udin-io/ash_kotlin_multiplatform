@@ -57,20 +57,19 @@ defmodule AshKotlinMultiplatform.Rpc.ArgumentNamesTest do
     end
 
     test "validate_action takes the argument under its override" do
-      assert %{"success" => true, "valid" => true} = validate_sign_up(%{"anonymous" => true})
+      assert %{"success" => true} = validate_sign_up(%{"anonymous" => true})
     end
 
-    test "still takes the raw Elixir name, so a client built before the rename works" do
-      assert %{"success" => true, "data" => %{"name" => "Anonymous"}} =
-               sign_up(%{"anonymous?" => true})
-    end
-
-    test "takes the override's value when a request carries both names" do
-      assert %{"success" => true, "data" => %{"name" => "Anonymous"}} =
-               sign_up(%{"anonymous" => true, "anonymous?" => false})
-
-      assert %{"success" => true, "data" => %{"name" => "Ursula Le Guin"}} =
-               sign_up(%{"anonymous?" => true, "anonymous" => false})
+    # The server and the app move to 0.4.0 together, so there is one spelling.
+    test "refuses the raw Elixir name, naming it, in run and in validate" do
+      for response <- [
+            sign_up(%{"anonymous?" => true}),
+            sign_up(%{"anonymous" => true, "anonymous?" => false}),
+            validate_sign_up(%{"anonymous?" => true})
+          ] do
+        assert %{"success" => false, "errors" => [error]} = response
+        assert %{"type" => "unknown_input", "vars" => %{"field" => "anonymous?"}} = error
+      end
     end
 
     test "takes an unmapped argument under its client name" do
@@ -110,8 +109,9 @@ defmodule AshKotlinMultiplatform.Rpc.ArgumentNamesTest do
                Runner.run_action(:ash_kotlin_multiplatform, fetch)
     end
 
-    test "takes an unmapped argument under its raw name" do
-      assert %{"success" => true} = sign_up(%{"anonymous" => false, "pen_name" => "Tiptree"})
+    test "refuses an unmapped argument under its raw name" do
+      assert %{"success" => false, "errors" => [%{"type" => "unknown_input"}]} =
+               sign_up(%{"anonymous" => false, "pen_name" => "Tiptree"})
     end
   end
 end

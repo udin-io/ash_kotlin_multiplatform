@@ -97,9 +97,9 @@ defmodule AshKotlinMultiplatform.Codegen.UntypedShapesTest do
       kotlin
     end
 
-    # `fields: List<Any>`, the hook context maps, and
-    # `ashFieldToJsonElement(value: Any?)` are the exceptions: none sits inside
-    # a `@Serializable` declaration, so none reaches a serializer through a
+    # `fields: List<Any>` and `ashFieldToJsonElement(value: Any?)` are the
+    # exceptions: neither sits inside
+    # a `@Serializable` declaration, so neither reaches a serializer through a
     # generated class (#62's `value` is a plain function parameter, walked by
     # hand with `when`, never encoded through kotlinx).
     test "puts Any in no serializable declaration" do

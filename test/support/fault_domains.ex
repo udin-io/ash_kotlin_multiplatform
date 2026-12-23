@@ -7,8 +7,7 @@ defmodule AshKotlinMultiplatform.Test.RaisedErrorsDomain do
   A domain that turns `show_raised_errors?` on, for the redaction tests (#28).
 
   Kept out of `config :ash_kotlin_multiplatform, ash_domains:` so no other test
-  and no codegen gate sees it. A test reaches it by serving an entrypoint that
-  names it through `AshKotlinMultiplatform.Test.OverrideManifest`.
+  and no codegen gate sees it. A test reaches it by serving the manifest below.
   """
   use Ash.Domain, extensions: [AshKotlinMultiplatform.Rpc]
 
@@ -18,7 +17,19 @@ defmodule AshKotlinMultiplatform.Test.RaisedErrorsDomain do
 
   kotlin_rpc do
     show_raised_errors? true
+
+    resource AshKotlinMultiplatform.Test.Fault do
+      rpc_action :fault_raise, :raise
+      rpc_action :fault_return_string, :return_string
+    end
   end
+end
+
+defmodule AshKotlinMultiplatform.Test.RaisedErrorsManifest do
+  @moduledoc false
+  use AshKotlinMultiplatform.Manifest,
+    otp_app: :ash_kotlin_multiplatform,
+    domains: [AshKotlinMultiplatform.Test.RaisedErrorsDomain]
 end
 
 defmodule AshKotlinMultiplatform.Test.RaisingErrorHandler do
@@ -39,7 +50,18 @@ defmodule AshKotlinMultiplatform.Test.FailingHandlerDomain do
 
   kotlin_rpc do
     error_handler {AshKotlinMultiplatform.Test.RaisingErrorHandler, :handle_error, []}
+
+    resource AshKotlinMultiplatform.Test.Fault do
+      rpc_action :fault_return_string, :return_string
+    end
   end
+end
+
+defmodule AshKotlinMultiplatform.Test.FailingHandlerManifest do
+  @moduledoc false
+  use AshKotlinMultiplatform.Manifest,
+    otp_app: :ash_kotlin_multiplatform,
+    domains: [AshKotlinMultiplatform.Test.FailingHandlerDomain]
 end
 
 defmodule AshKotlinMultiplatform.Test.JunkErrorHandler do
@@ -65,5 +87,17 @@ defmodule AshKotlinMultiplatform.Test.JunkHandlerDomain do
 
   kotlin_rpc do
     error_handler AshKotlinMultiplatform.Test.JunkErrorHandler
+
+    resource AshKotlinMultiplatform.Test.Fault do
+      rpc_action :fault_return_string, :return_string
+      rpc_action :create_fault, :create
+    end
   end
+end
+
+defmodule AshKotlinMultiplatform.Test.JunkHandlerManifest do
+  @moduledoc false
+  use AshKotlinMultiplatform.Manifest,
+    otp_app: :ash_kotlin_multiplatform,
+    domains: [AshKotlinMultiplatform.Test.JunkHandlerDomain]
 end

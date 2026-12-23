@@ -149,14 +149,8 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.Helpers.ConfigBuilder do
           fields
       end
 
-    # Add fields selection field for non-destroy actions
-    fields =
-      if action.type != :destroy do
-        default = resource |> DefaultFields.for_action(action.name) |> DefaultFields.to_kotlin()
-        fields ++ [{:fields, "List<Any>", true, default}]
-      else
-        fields
-      end
+    default = resource |> DefaultFields.for_action(action.name) |> DefaultFields.to_kotlin()
+    fields = fields ++ [{:fields, "List<Any>", true, default}]
 
     # Add filter and sort for list reads
     fields =

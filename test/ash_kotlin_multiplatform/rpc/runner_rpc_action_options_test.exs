@@ -7,11 +7,8 @@ defmodule AshKotlinMultiplatform.Rpc.RunnerRpcActionOptionsTest do
   The `rpc_action` options that change what a request may carry, through
   `Runner.run_action/3` — the only entry point a client has.
 
-  Issue #25: the shared core already honoured `get?`, applied `get_by`, read
-  `identities` and branched on `not_found_error?`, and the `kotlin_rpc` DSL
-  declared none of them. Every one of those branches was unreachable, so a
-  single-record read had no way to say which record it wanted: it ran as a list
-  read and returned the whole table.
+  Without them a single-record read has no way to say which record it wants, and
+  returns the whole table (#25).
 
   `fetch_author` and `find_author` use the plain `:read` action, so what they
   prove is the DSL wiring rather than Ash's own `get? true` — `get_author`
@@ -19,9 +16,7 @@ defmodule AshKotlinMultiplatform.Rpc.RunnerRpcActionOptionsTest do
   """
   use ExUnit.Case, async: true
 
-  alias AshKotlinMultiplatform.Rpc.Runner
-
-  defp run(params), do: Runner.run_action(:ash_kotlin_multiplatform, params)
+  import AshKotlinMultiplatform.Test.Requests
 
   defp create_author(name, email) do
     assert %{"success" => true, "data" => author} =
@@ -32,11 +27,6 @@ defmodule AshKotlinMultiplatform.Rpc.RunnerRpcActionOptionsTest do
              })
 
     author["id"]
-  end
-
-  defp error(response) do
-    assert %{"success" => false, "errors" => [error]} = response
-    error
   end
 
   defp unique_email, do: "author-#{System.unique_integer([:positive])}@example.com"
@@ -67,18 +57,19 @@ defmodule AshKotlinMultiplatform.Rpc.RunnerRpcActionOptionsTest do
     end
 
     test "names the fields that are missing" do
-      assert %{"type" => "missing_required_input", "field" => "id"} =
-               error(run(%{"action" => "fetch_author"}))
+      assert %{"type" => "missing_required_input", "fields" => ["id"]} =
+               error(run(%{"action" => "fetch_author", "fields" => ["id"]}))
     end
 
     test "refuses a field the action did not configure" do
       id = create_author("Ursula Le Guin", unique_email())
 
-      assert %{"type" => "unexpected_get_by_fields", "field" => "email"} =
+      assert %{"type" => "unexpected_get_by_fields", "fields" => ["email"]} =
                error(
                  run(%{
                    "action" => "fetch_author",
-                   "getBy" => %{"id" => id, "email" => "someone@example.com"}
+                   "getBy" => %{"id" => id, "email" => "someone@example.com"},
+                   "fields" => ["id"]
                  })
                )
     end
@@ -88,12 +79,24 @@ defmodule AshKotlinMultiplatform.Rpc.RunnerRpcActionOptionsTest do
     # predicate. The core rejects it; this proves the rejection reaches a client.
     test "refuses a non-scalar value" do
       assert %{"type" => "invalid_get_by"} =
-               error(run(%{"action" => "fetch_author", "getBy" => %{"id" => %{"gt" => "a"}}}))
+               error(
+                 run(%{
+                   "action" => "fetch_author",
+                   "getBy" => %{"id" => %{"gt" => "a"}},
+                   "fields" => ["id"]
+                 })
+               )
     end
 
     test "refuses getBy on an action that configured none" do
-      assert %{"type" => "unexpected_get_by_fields"} =
-               error(run(%{"action" => "list_authors", "getBy" => %{"id" => "anything"}}))
+      assert %{"type" => "get_by_not_supported"} =
+               error(
+                 run(%{
+                   "action" => "list_authors",
+                   "getBy" => %{"id" => "anything"},
+                   "fields" => ["id"]
+                 })
+               )
     end
   end
 
@@ -101,13 +104,21 @@ defmodule AshKotlinMultiplatform.Rpc.RunnerRpcActionOptionsTest do
     test "true is an error when nothing matches" do
       assert %{"type" => "not_found"} =
                error(
-                 run(%{"action" => "fetch_author", "getBy" => %{"id" => Ash.UUID.generate()}})
+                 run(%{
+                   "action" => "fetch_author",
+                   "getBy" => %{"id" => Ash.UUID.generate()},
+                   "fields" => ["id"]
+                 })
                )
     end
 
     test "false is a successful null when nothing matches" do
       assert %{"success" => true, "data" => nil} =
-               run(%{"action" => "find_author", "getBy" => %{"email" => unique_email()}})
+               run(%{
+                 "action" => "find_author",
+                 "getBy" => %{"email" => unique_email()},
+                 "fields" => ["id"]
+               })
     end
 
     test "false still returns the record when one matches" do
@@ -128,7 +139,8 @@ defmodule AshKotlinMultiplatform.Rpc.RunnerRpcActionOptionsTest do
       assert %{"success" => true} =
                run(%{
                  "action" => "list_books",
-                 "filter" => %{"title" => "Dune"},
+                 "fields" => ["title"],
+                 "filter" => %{"title" => %{"eq" => "Dune"}},
                  "sort" => "title"
                })
     end
@@ -139,29 +151,43 @@ defmodule AshKotlinMultiplatform.Rpc.RunnerRpcActionOptionsTest do
     test "enable_filter? false refuses a filter" do
       assert %{"type" => "filter_not_supported"} =
                error(
-                 run(%{"action" => "list_books_unfiltered", "filter" => %{"title" => "Dune"}})
+                 run(%{
+                   "action" => "list_books_unfiltered",
+                   "fields" => ["id"],
+                   "filter" => %{"title" => %{"eq" => "Dune"}}
+                 })
                )
     end
 
     test "enable_filter? false still accepts a sort" do
       assert %{"success" => true} =
-               run(%{"action" => "list_books_unfiltered", "sort" => "title"})
+               run(%{"action" => "list_books_unfiltered", "fields" => ["id"], "sort" => "title"})
     end
 
     test "enable_sort? false refuses a sort" do
       assert %{"type" => "sort_not_supported"} =
-               error(run(%{"action" => "list_books_fixed_order", "sort" => "title"}))
+               error(
+                 run(%{
+                   "action" => "list_books_fixed_order",
+                   "fields" => ["id"],
+                   "sort" => "title"
+                 })
+               )
     end
 
     test "enable_sort? false still accepts a filter" do
       assert %{"success" => true} =
-               run(%{"action" => "list_books_fixed_order", "filter" => %{"title" => "Dune"}})
+               run(%{
+                 "action" => "list_books_fixed_order",
+                 "fields" => ["id"],
+                 "filter" => %{"title" => %{"eq" => "Dune"}}
+               })
     end
 
     # The switch covers a relationship inside `fields` too: a filter there
     # reveals which related rows match, as a top-level one does.
     for {option, value, type} <- [
-          {"filter", quote(do: %{"title" => "Dune"}), "filter_not_supported"},
+          {"filter", quote(do: %{"title" => %{"eq" => "Dune"}}), "filter_not_supported"},
           {"sort", "title", "sort_not_supported"}
         ] do
       test "a #{option} on a relationship is refused where the switch is off" do
@@ -211,17 +237,19 @@ defmodule AshKotlinMultiplatform.Rpc.RunnerRpcActionOptionsTest do
     test "as a list for the primary key is refused, naming the key, and destroys nothing" do
       id = create_author("Ursula Le Guin", unique_email())
 
-      assert %{"type" => "invalid_identity", "message" => message} =
+      assert %{"type" => "invalid_identity"} =
+               error =
                error(run(%{"action" => "destroy_author", "identity" => [id]}))
 
-      assert message =~ "Non-scalar value provided for: id"
+      assert text(error) =~ "Non-scalar value provided for: id"
       assert listed?(id)
     end
 
     test "on a named identity is refused, naming the key, and destroys nothing" do
       id = create_author("Ursula Le Guin", unique_email())
 
-      assert %{"type" => "invalid_identity", "message" => message} =
+      assert %{"type" => "invalid_identity"} =
+               error =
                error(
                  run(%{
                    "action" => "destroy_author_by_email",
@@ -229,20 +257,8 @@ defmodule AshKotlinMultiplatform.Rpc.RunnerRpcActionOptionsTest do
                  })
                )
 
-      assert message =~ "Non-scalar value provided for: email"
+      assert text(error) =~ "Non-scalar value provided for: email"
       assert listed?(id)
-    end
-  end
-
-  describe "identity on a read" do
-    # The core refuses it rather than dropping it, and the message names the
-    # replacement. Worth a test here because the runner has to route that error
-    # through the shared builder to keep the suggestion.
-    test "is refused and points at getBy" do
-      assert %{"type" => "identity_not_supported", "message" => message} =
-               error(run(%{"action" => "list_authors", "identity" => Ash.UUID.generate()}))
-
-      assert message =~ "getBy"
     end
   end
 end

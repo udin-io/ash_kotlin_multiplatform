@@ -45,7 +45,6 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.FunctionGenerators.HttpRenderer do
       PayloadBuilder.build_payload_code(
         rpc_action_name,
         shape.context,
-        include_fields: shape.has_fields,
         include_metadata_fields: shape.has_metadata
       )
 
@@ -121,6 +120,15 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.FunctionGenerators.HttpRenderer do
     fields =
       if shape.context.requires_tenant do
         fields ++ ["    val tenant: String"]
+      else
+        fields
+      end
+
+    # An update is validated against the record it changes
+    fields =
+      if shape.context.identities != [] do
+        type = ConfigBuilder.build_identity_type(shape.resource, shape.context.identities)
+        fields ++ ["    val identity: #{type}"]
       else
         fields
       end

@@ -35,21 +35,6 @@ defmodule AshKotlinMultiplatform.Codegen.ClientNames do
   end
 
   @doc """
-  The field a client name stands for on `resource`, or `nil`.
-
-  A name such as `sha256Sum` does not turn back into `sha256_sum` by its
-  letters, so a request's name is looked up and never converted.
-  """
-  @spec original_field(module(), String.t()) :: atom() | nil
-  def original_field(resource, client_name) do
-    Manifest.manifest()
-    |> AshRpc.Manifest.resource_lookup()
-    |> Map.get(resource)
-    |> Custom.client_field_names()
-    |> Map.get(client_name)
-  end
-
-  @doc """
   The client names of an action's inputs, by argument and attribute name.
   """
   @spec inputs(module(), atom()) :: %{atom() => String.t()}
@@ -58,6 +43,39 @@ defmodule AshKotlinMultiplatform.Codegen.ClientNames do
     |> Manifest.action!(action_name)
     |> Custom.action_expected_input_keys()
     |> Map.new(fn {client_name, name} -> {name, client_name} end)
+  end
+
+  @doc """
+  The client names of the metadata an `rpc_action` exposes, by metadata name.
+  """
+  @spec metadata(atom()) :: %{atom() => String.t()}
+  def metadata(rpc_action_name) do
+    Manifest.manifest()
+    |> AshRpc.Manifest.entrypoint_lookup()
+    |> Map.get(to_string(rpc_action_name))
+    |> Custom.entrypoint_metadata_field_names()
+  end
+
+  @doc """
+  How the manifest's formatter writes a name that belongs to the protocol:
+  `:get_by`, `:has_more`, `:success`.
+  """
+  @spec wire(atom() | String.t()) :: String.t()
+  def wire(name) do
+    AshRpc.FieldFormatter.format_field_name(
+      name,
+      AshRpc.Manifest.output_formatter(Manifest.manifest())
+    )
+  end
+
+  @doc """
+  The `@SerialName` line that goes above a Kotlin property for a protocol name,
+  or `""` when the two are the same.
+  """
+  @spec serial_name(String.t(), atom()) :: String.t()
+  def serial_name(property, name) do
+    wire_name = wire(name)
+    if wire_name == property, do: "", else: "@SerialName(\"#{wire_name}\")\n    "
   end
 
   @doc """

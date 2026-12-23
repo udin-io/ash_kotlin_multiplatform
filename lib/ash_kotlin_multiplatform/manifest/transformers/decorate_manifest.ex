@@ -4,57 +4,28 @@
 
 defmodule AshKotlinMultiplatform.Manifest.Transformers.DecorateManifest do
   @moduledoc """
-  Hands the manifest `BuildManifest` persisted to
-  `AshIntrospection.Manifest.Decorator.decorate/3`, re-persists the decorated
-  result, and builds the two lookups the request path keys on.
+  Adds the client's names to the manifest `BuildManifest` persisted, and persists
+  the result.
 
-  It then hands the result to `AshRpc.Manifest.Decorator.decorate/3`, with
-  `AshKotlinMultiplatform.Rpc.MappingSource` for the names. That writes under
-  `custom.ash_rpc`, a key of its own, so the runner reads the first decoration
-  and the code generators read the client names from the second. It raises for a
-  contract nobody could serve: two inputs with one client name, or a struct with
-  no declared fields.
+  `AshRpc.Manifest.Decorator.decorate/3` does the work, with
+  `AshKotlinMultiplatform.Rpc.MappingSource` for the names. It writes under
+  `custom.ash_rpc`, where the code generators and `ash_rpc`'s request path both
+  read them back. It raises for a contract nobody could serve: two inputs with one
+  client name, or a struct with no declared fields.
 
-  Everything `decorate/3` writes lands under `custom.:ash_kotlin_multiplatform`
-  and is read back through `AshIntrospection.Manifest.Custom` with that same
-  namespace. Each generator decorating under its own key is the split
-  `ash_introspection` issue 23 exists to enable.
-
-  The config map is `AshKotlinMultiplatform.Rpc.Pipeline.build_config/0` — the
-  same callbacks the pipeline threads through per request, called here once per
-  field at compile time instead.
-
-  ## Why `:entrypoint_name` is deliberately absent
-
-  `decorate/3` accepts an `:entrypoint_name` callback and, given one, builds a
-  global `entrypoint_lookup` keyed by the name it returns. The callback receives
-  `(resource, action_name)` and nothing else —
-  `AshIntrospection.Manifest.Decorator.entrypoint_client_name/2` never reads
-  `entrypoint.config`.
-
-  This library maps several client-facing operations onto one Ash action.
-  `AshKotlinMultiplatform.Rpc`'s own moduledoc exposes `MyApp.Todo`'s `:read`
-  twice, as `list_todos` and `get_todo`, and this repo's test domain does the
-  same. Both produce entrypoints with identical `(resource, action)`, so any
-  such callback returns one name for both and the decorator raises
-  `ArgumentError` — two entrypoints claiming one client-facing name — at
-  compile time. Supplying the callback would make the library's own documented
-  example fail to compile.
-
-  So we pass no `:entrypoint_name`, leave the core's `entrypoint_lookup` empty,
-  and build `:rpc_action_lookup` and `:typed_query_lookup` here off
-  `entrypoint.config`, which is the only place the client-facing name exists.
-
-  **Do not key an entrypoint by `{resource, action}` anywhere downstream.** That
-  pair is not unique in this library.
+  Two mistakes are checked here first, because `ash_rpc`'s message for them names
+  our mapping source and not the app's own code: one client-facing name taken by
+  two actions, and an `rpc_action` on a resource without the Kotlin extension.
   """
 
   use Spark.Dsl.Transformer
 
-  alias AshIntrospection.Manifest.Decorator
   alias AshKotlinMultiplatform.Manifest.Entrypoints
   alias AshKotlinMultiplatform.Rpc.MappingSource
+  alias AshRpc.Manifest.Decorator
   alias Spark.Dsl.Transformer
+
+  @namespace Entrypoints.namespace()
 
   @impl true
   def after?(AshKotlinMultiplatform.Manifest.Transformers.BuildManifest), do: true
@@ -67,88 +38,54 @@ defmodule AshKotlinMultiplatform.Manifest.Transformers.DecorateManifest do
         {:ok, dsl_state}
 
       manifest ->
-        decorated =
-          Decorator.decorate(
-            manifest,
-            Entrypoints.namespace(),
-            AshKotlinMultiplatform.Rpc.Pipeline.build_config()
-          )
-
-        # Before `ash_rpc` sees the entrypoints: it refuses a name taken twice
-        # too, but its message does not name both actions.
-        rpc_actions = lookup(decorated, :rpc_action)
-        typed_queries = lookup(decorated, :typed_query)
-
-        ensure_exposed!(rpc_actions)
+        ensure_unique_names!(manifest.entrypoints, :rpc_action)
+        ensure_unique_names!(manifest.entrypoints, :typed_query)
+        ensure_exposed!(manifest.entrypoints)
 
         {:ok,
-         dsl_state
-         |> Transformer.persist(
-           :manifest,
-           AshRpc.Manifest.Decorator.decorate(decorated, MappingSource)
-         )
-         |> Transformer.persist(:rpc_action_lookup, rpc_actions)
-         |> Transformer.persist(:typed_query_lookup, typed_queries)}
+         Transformer.persist(dsl_state, :manifest, Decorator.decorate(manifest, MappingSource))}
     end
   end
 
-  # `ash_rpc` serves no fields of a resource it does not expose, and refuses the
-  # entrypoint with a message about our mapping source. This one names the fix.
-  # A generic action is fine: its answer is typed by what it returns.
-  defp ensure_exposed!(rpc_actions) do
-    for {name, %{resource: resource, action: %{type: type}}} <- rpc_actions,
-        type != :action,
-        not MappingSource.exposed_resource?(resource) do
+  # `ash_rpc` serves no fields of a resource it does not expose. A generic action
+  # is fine: its answer is typed by what it returns.
+  defp ensure_exposed!(entrypoints) do
+    for %{config: %{@namespace => %{rpc_action: %{name: name}}}} = entrypoint <- entrypoints,
+        entrypoint.action.type != :action,
+        not MappingSource.exposed_resource?(entrypoint.resource) do
       raise Spark.Error.DslError,
-        module: resource,
+        module: entrypoint.resource,
         path: [:kotlin_rpc, :rpc_action],
         message: """
-        rpc_action #{inspect(name)} publishes #{inspect(resource)}, which does not use the \
-        Kotlin extension. Add it to the resource:
+        rpc_action #{inspect(name)} publishes #{inspect(entrypoint.resource)}, which does not \
+        use the Kotlin extension. Add it to the resource:
 
             use Ash.Resource, extensions: [AshKotlinMultiplatform.Resource]
         """
     end
   end
 
-  # One pass per key rather than one pass building both, because an entrypoint
-  # carries exactly one of them and the two maps are read independently.
-  defp lookup(%Ash.Info.Manifest{entrypoints: entrypoints}, key) do
-    namespace = Entrypoints.namespace()
+  # Two operations with one name is a request nobody can route. The DSL cannot
+  # catch it: the names are in different domains' kotlin_rpc blocks, and no
+  # verifier sees more than one domain.
+  defp ensure_unique_names!(entrypoints, key) do
+    named =
+      for %{config: %{@namespace => %{^key => %{name: name}}}} = entrypoint <- entrypoints,
+          do: {to_string(name), entrypoint}
 
-    Enum.reduce(entrypoints, %{}, fn entrypoint, acc ->
-      case entrypoint.config do
-        %{^namespace => %{^key => %{name: name}}} ->
-          put_unique(acc, to_string(name), entrypoint, key)
+    for {name, [first, second | _]} <- Enum.group_by(named, &elem(&1, 0), &elem(&1, 1)) do
+      raise Spark.Error.DslError,
+        module: __MODULE__,
+        path: [:kotlin_rpc, key],
+        message: """
+        Two #{key} entries claim the client-facing name #{inspect(name)}:
 
-        _ ->
-          acc
-      end
-    end)
-  end
+          #{inspect(first.resource)}.#{first.action.name}
+          #{inspect(second.resource)}.#{second.action.name}
 
-  # Two operations answering to one name is a request the runtime cannot route,
-  # and keeping either one silently sends half the calls to the wrong action.
-  # The DSL cannot catch it: the names live in different domains' kotlin_rpc
-  # blocks, and no verifier sees more than one domain.
-  defp put_unique(acc, name, entrypoint, key) do
-    case Map.get(acc, name) do
-      nil ->
-        Map.put(acc, name, entrypoint)
-
-      existing ->
-        raise Spark.Error.DslError,
-          module: __MODULE__,
-          path: [:kotlin_rpc, key],
-          message: """
-          Two #{key} entries claim the client-facing name #{inspect(name)}:
-
-            #{inspect(existing.resource)}.#{existing.action.name}
-            #{inspect(entrypoint.resource)}.#{entrypoint.action.name}
-
-          The name a client sends must be unique across every domain in the
-          manifest, not just within one kotlin_rpc block.
-          """
+        The name a client sends must be unique across every domain in the
+        manifest, not just within one kotlin_rpc block.
+        """
     end
   end
 end

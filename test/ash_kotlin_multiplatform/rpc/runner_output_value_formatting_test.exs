@@ -4,29 +4,10 @@
 
 defmodule AshKotlinMultiplatform.Rpc.RunnerOutputValueFormattingTest do
   @moduledoc """
-  Stage 4 must format values by their Ash type, not just rename field names.
+  A value is sent as its Ash type says, in a record, a list and a page (#71).
 
-  #71: `Rpc.Runner` called `Pipeline.format_output/1`, which renames keys at
-  every depth and never looks at a value. `AshIntrospection.Rpc.ValueFormatter`
-  — the module that turns `%Ash.Vector{}` into a list of floats — was reachable
-  only through `Pipeline.format_output/2`, which nothing called. A vector
-  attribute therefore reached `Jason` as the packed binary `%Ash.Vector{}`
-  carries and raised `Jason.EncodeError`, so every request touching
-  `Todo.embedding` returned a 500.
-
-  The assertions encode the response rather than reading a value out of the map.
-  That is deliberate: the bug was invisible to every assertion that stopped at
-  the Elixir term, because the term is well-formed right up to the moment the
-  encoder walks it. `Phoenix.json_library/0` is the encoder
-  `AshKotlinMultiplatform.Phoenix.Controller` hands the result to, so encoding
-  through it here tests the bytes a Kotlin client actually receives.
-
-  The list and page cases are here because they are what the naive fix breaks.
-  Measured 2026-09-11 on `ash_introspection` 0.3.0: routing stage 4 through
-  `format_output_with_request/3` made every record in a list or page come back
-  with internal atom keys, failing six tests in
-  `runner_field_selection_test.exs`. 0.4.0 fixed that upstream and this file
-  keeps it fixed here.
+  The assertions read the encoded JSON, because a value the encoder refuses looks
+  fine as an Elixir term. `Phoenix.json_library/0` is what the controller uses.
   """
   use ExUnit.Case, async: true
 
@@ -43,7 +24,8 @@ defmodule AshKotlinMultiplatform.Rpc.RunnerOutputValueFormattingTest do
       response =
         run(%{
           "action" => "create_todo",
-          "input" => %{"title" => "Index me", "embedding" => [0.25, -1.5, 3.0]}
+          "input" => %{"title" => "Index me", "embedding" => [0.25, -1.5, 3.0]},
+          "fields" => ["embedding"]
         })
 
       assert %{"success" => true, "data" => %{"embedding" => embedding}} = decode(response)
@@ -54,7 +36,8 @@ defmodule AshKotlinMultiplatform.Rpc.RunnerOutputValueFormattingTest do
       response =
         run(%{
           "action" => "create_todo",
-          "input" => %{"title" => "Index me", "embedding" => [0.25, -1.5, 3.0]}
+          "input" => %{"title" => "Index me", "embedding" => [0.25, -1.5, 3.0]},
+          "fields" => ["embedding"]
         })
 
       json = encode(response)
@@ -63,7 +46,12 @@ defmodule AshKotlinMultiplatform.Rpc.RunnerOutputValueFormattingTest do
     end
 
     test "a nil vector stays null rather than becoming an empty object" do
-      response = run(%{"action" => "create_todo", "input" => %{"title" => "No vector"}})
+      response =
+        run(%{
+          "action" => "create_todo",
+          "input" => %{"title" => "No vector"},
+          "fields" => ["embedding"]
+        })
 
       assert %{"success" => true, "data" => %{"embedding" => nil}} = decode(response)
     end

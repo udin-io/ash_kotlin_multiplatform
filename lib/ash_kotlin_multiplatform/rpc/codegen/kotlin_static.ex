@@ -9,6 +9,8 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.KotlinStatic do
   This includes imports, utility types, error types, and helper functions.
   """
 
+  alias AshKotlinMultiplatform.Codegen.ClientNames
+
   # #33 row 19 (owner, 2026-09-30): a generated top-level class shadowing
   # one of these breaks the consumer's build — Kotlin resolves a local
   # declaration over a star import with no ambiguity error, so every bare
@@ -301,36 +303,26 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.KotlinStatic do
   end
 
   @doc """
-  Generates the RPC error types.
-  """
-  # `Rpc.Runner.to_client/1` now spells every error key with
-  # `output_field_formatter` (#57), the same as a success response's `data`
-  # keys. `shortMessage` and `errorId` are the only two properties whose
-  # wire name changes under `:snake_case` (`short_message`, `error_id`), so
-  # `@SerialName` is emitted exactly there, mirroring
-  # `ResourceSchemas.property_name/2`. Under the default `:camel_case` every
-  # wire name already equals the property name, so no `@SerialName` is
-  # emitted and this generates the same source as before (#24).
-  def generate_error_types do
-    formatter = AshKotlinMultiplatform.Rpc.output_field_formatter()
+  Generates the RPC error type.
 
+  The server sends a message with places for its values, "Unknown input
+  %{field}", and the values in `vars`. `message` is the finished text.
+  """
+  def generate_error_types do
     properties = [
-      {"type", "type", "String? = null"},
-      {"message", "message", "String? = null"},
-      {"short_message", "shortMessage", "String? = null"},
-      {"vars", "vars", "Map<String, JsonElement> = emptyMap()"},
-      {"field", "field", "String? = null"},
-      {"fields", "fields", "List<String> = emptyList()"},
-      {"path", "path", "List<String> = emptyList()"},
-      {"details", "details", "Map<String, JsonElement>? = null"},
-      {"error_id", "errorId", "String? = null"}
+      {:type, "type", "String? = null"},
+      {:message, "messageTemplate", "String? = null"},
+      {:short_message, "shortMessage", "String? = null"},
+      {:vars, "vars", "Map<String, JsonElement> = emptyMap()"},
+      {:fields, "fields", "List<String> = emptyList()"},
+      {:path, "path", "List<String> = emptyList()"},
+      {:details, "details", "Map<String, JsonElement>? = null"},
+      {:error_id, "errorId", "String? = null"}
     ]
 
     lines =
-      Enum.map(properties, fn {canonical, property, type} ->
-        wire_name = AshRpc.FieldFormatter.format_field_name(canonical, formatter)
-        prefix = if wire_name == property, do: "", else: "@SerialName(\"#{wire_name}\")\n    "
-        "    #{prefix}val #{property}: #{type}"
+      Enum.map(properties, fn {name, property, type} ->
+        "    #{ClientNames.serial_name(property, name)}val #{property}: #{type}"
       end)
 
     """
@@ -338,7 +330,19 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.KotlinStatic do
     @Serializable
     data class AshRpcError(
     #{Enum.join(lines, ",\n")}
-    )
+    ) {
+        // The text to show, with each %{name} filled in from `vars`.
+        val message: String?
+            get() = messageTemplate?.replace(Regex("%\\\\{(\\\\w+)\\\\}")) { match ->
+                vars[match.groupValues[1]]?.let(::ashErrorVarText) ?: match.value
+            }
+    }
+
+    private fun ashErrorVarText(value: JsonElement): String = when (value) {
+        is JsonPrimitive -> value.content
+        is JsonArray -> value.joinToString(", ") { ashErrorVarText(it) }
+        is JsonObject -> value.toString()
+    }
     """
   end
 
@@ -355,24 +359,23 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.KotlinStatic do
   (`AshKotlinMultiplatform.Swift.Codegen.generate_result_types/0`); this is the
   Kotlin side catching up.
 
+  `metadata` is what a create, update or destroy exposes about itself, beside the
+  record. `metadataAs<CreateNoteMetadata>()` reads it into the action's class. A
+  read puts its metadata in each record instead, and only when asked.
+
   `dataAs()` survives as an extension on `RpcResult<JsonElement>`, which is what
   the Phoenix channel client returns: it takes the action name as a string, so
   it has no type to name.
   """
-  # No `metadata` property. `Rpc.Runner.build_success_response/1` returns
-  # `success` and `data` and nothing else, and action metadata reaches the
-  # client *inside* `data`: the server merges the exposed fields into the
-  # record. A top-level `metadata` promised a
-  # key the server has never sent, so it decoded as `null` every time and sent
-  # readers looking for it in the wrong place (#24).
   def generate_generic_result_types do
     """
     // Generic result wrapper, typed on what its action returns (#22).
     @Serializable
     data class RpcResult<T>(
-        val success: Boolean,
-        val data: T? = null,
-        val errors: List<AshRpcError>? = null
+        #{ClientNames.serial_name("success", :success)}val success: Boolean,
+        #{ClientNames.serial_name("data", :data)}val data: T? = null,
+        #{ClientNames.serial_name("errors", :errors)}val errors: List<AshRpcError>? = null,
+        #{ClientNames.serial_name("metadata", :metadata)}val metadata: JsonElement? = null
     ) {
         fun isSuccess(): Boolean = success
         fun isError(): Boolean = !success
@@ -384,25 +387,21 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.KotlinStatic do
     inline fun <reified T> RpcResult<JsonElement>.dataAs(): T? {
         return data?.let { ashRpcJson.decodeFromJsonElement<T>(it) }
     }
+
+    // What a create, update or destroy says about itself, as the action's class:
+    // `result.metadataAs<CreateNoteMetadata>()`.
+    inline fun <reified M> RpcResult<*>.metadataAs(): M? {
+        return metadata?.let { ashRpcJson.decodeFromJsonElement<M>(it) }
+    }
     """
   end
 
   @doc """
   Generates the validation result type.
   """
-  # A plain `@Serializable sealed class` makes kotlinx-serialization look for a
-  # `"type"` class discriminator. `Rpc.Runner.build_validation_success_response/0`
-  # sends `{"success":true,"valid":true}` and
-  # `build_validation_error_response/1` sends the same with `"valid":false` and
-  # an `"errors"` list — neither carries a discriminator, so every `validateX()`
-  # call threw `JsonDecodingException` on decode (#24).
-  #
-  # `valid` is the discriminator the server already sends, and
-  # `JsonContentPolymorphicSerializer` is how kotlinx reads one out of the
-  # content rather than out of a synthetic key:
-  # https://kotlinlang.org/api/kotlinx.serialization/kotlinx-serialization-json/kotlinx.serialization.json/-json-content-polymorphic-serializer/
-  # Choosing it over adding `"type"` to the response keeps the wire format the
-  # Swift generator and the Phoenix channel client already read unchanged.
+  # The server sends `{"success": true}`, or `false` with `errors`, and no class
+  # discriminator. `JsonContentPolymorphicSerializer` picks the class by reading
+  # the content.
   def generate_validation_types do
     """
     // Validation result types
@@ -411,14 +410,13 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.KotlinStatic do
         abstract val valid: Boolean
     }
 
-    // The server sends no class discriminator, so the `valid` flag is the
-    // discriminator. See AshKotlinMultiplatform.Rpc.Runner.
+    // `success` in the server's answer says which of the two it is.
     object ValidationResultSerializer :
         JsonContentPolymorphicSerializer<ValidationResult>(ValidationResult::class) {
         override fun selectDeserializer(
             element: JsonElement
         ): DeserializationStrategy<ValidationResult> =
-            if (element.jsonObject["valid"]?.jsonPrimitive?.booleanOrNull == true) {
+            if (element.jsonObject["#{ClientNames.wire(:success)}"]?.jsonPrimitive?.booleanOrNull == true) {
                 ValidationValid.serializer()
             } else {
                 ValidationInvalid.serializer()
@@ -427,35 +425,14 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.KotlinStatic do
 
     @Serializable
     data class ValidationValid(
-        override val valid: Boolean = true
+        #{ClientNames.serial_name("valid", :success)}override val valid: Boolean = true
     ) : ValidationResult()
 
     @Serializable
     data class ValidationInvalid(
-        override val valid: Boolean = false,
-        val errors: List<AshRpcError>
+        #{ClientNames.serial_name("valid", :success)}override val valid: Boolean = false,
+        #{ClientNames.serial_name("errors", :errors)}val errors: List<AshRpcError>
     ) : ValidationResult()
     """
-  end
-
-  @doc """
-  Generates lifecycle hook type definitions if hooks are enabled.
-  """
-  def generate_hook_types do
-    before_request = AshKotlinMultiplatform.rpc_action_before_request_hook()
-    after_request = AshKotlinMultiplatform.rpc_action_after_request_hook()
-
-    if before_request || after_request do
-      """
-      // Hook context types
-      data class ActionHookContext(
-          val action: String,
-          val input: Map<String, Any?>? = null,
-          val metadata: Map<String, Any?>? = null
-      )
-      """
-    else
-      ""
-    end
   end
 end

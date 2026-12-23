@@ -20,7 +20,6 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.FunctionGenerators.FunctionCore do
 
   Returns a map containing:
   - Basic metadata (resource, action, names, context)
-  - Field selection info (has_fields)
   - Pagination info
   - Metadata info
   - `emitted`, every resource the generated file declares a class for
@@ -43,9 +42,6 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.FunctionGenerators.FunctionCore do
         MetadataTypes.get_exposed_metadata_fields(rpc_action, action)
       )
 
-    # Determine field selection capabilities
-    has_fields = action.type != :destroy
-
     %{
       resource: resource,
       action: action,
@@ -54,7 +50,6 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.FunctionGenerators.FunctionCore do
       rpc_action_name_pascal: rpc_action_name_pascal,
       resource_name: resource_name,
       context: context,
-      has_fields: has_fields,
       has_metadata: has_metadata,
       transport: transport,
       emitted: emitted
@@ -85,7 +80,7 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.FunctionGenerators.FunctionCore do
 
   This is the `T` in the `RpcResult<T>` the generated function returns, so each
   branch has to name the shape `AshKotlinMultiplatform.Rpc.Runner` actually
-  sends, not the shape the action name suggests. Three of them are not obvious,
+  sends, not the shape the action name suggests. Two of them are not obvious,
   and each was measured against a real response before it was written here:
 
   * **A destroy returns the destroyed record**, not a boolean.
@@ -94,9 +89,6 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.FunctionGenerators.FunctionCore do
     `AshKotlinMultiplatform.Rpc.Codegen.TypeGenerators.PaginationTypes`. Ash 3
     defaults every read to offset and keyset pagination, so this is the common
     branch, not the exotic one.
-  * **A mutation that exposes metadata returns `AshMetadata<T, M>`**, because the
-    server wraps the record — see `AshKotlinMultiplatform.Rpc.Codegen.TypeGenerators.MetadataTypes`. A
-    read does not wrap; it merges the metadata into each record instead.
 
   A get action keeps the resource type rather than a nullable one: `data` is
   already `T?` on `RpcResult`, so `Resource?` would only add a second question
@@ -117,16 +109,7 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.FunctionGenerators.FunctionCore do
   `JsonElement` is what an untyped shape takes everywhere in this generator
   (#51).
   """
-  def determine_return_type(shape) do
-    shape
-    |> data_type()
-    |> wrap_in_metadata_envelope(shape)
-  end
-
-  # Classified by `Resource.Info.returned_resource/1`. `Rpc.Runner` uses
-  # the same function for its default fields, so the class named here is the
-  # shape a request with no `fields` receives (#88).
-  defp data_type(%{action: %{type: :action} = action, emitted: emitted}) do
+  def determine_return_type(%{action: %{type: :action} = action, emitted: emitted}) do
     case {returned_class(action, emitted), action.returns} do
       {nil, _returns} -> "JsonElement"
       {class, {:array, _inner}} -> "List<#{class}>"
@@ -134,7 +117,11 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.FunctionGenerators.FunctionCore do
     end
   end
 
-  defp data_type(%{action: %{type: :read}, context: context, resource_name: resource_name}) do
+  def determine_return_type(%{
+        action: %{type: :read},
+        context: context,
+        resource_name: resource_name
+      }) do
     cond do
       context.is_get_action -> resource_name
       context.supports_pagination -> "AshPage<#{resource_name}>"
@@ -142,11 +129,11 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.FunctionGenerators.FunctionCore do
     end
   end
 
-  defp data_type(%{action: %{type: type}, resource_name: resource_name})
-       when type in [:create, :update, :destroy],
-       do: resource_name
+  def determine_return_type(%{action: %{type: type}, resource_name: resource_name})
+      when type in [:create, :update, :destroy],
+      do: resource_name
 
-  defp data_type(_shape), do: "JsonElement"
+  def determine_return_type(_shape), do: "JsonElement"
 
   # The class name for the resource a generic action returns, or nil when it
   # returns no resource or one the file declares no class for.
@@ -156,11 +143,4 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.FunctionGenerators.FunctionCore do
     if resource && resource in emitted,
       do: AshKotlinMultiplatform.Resource.Info.kotlin_multiplatform_type_name!(resource)
   end
-
-  defp wrap_in_metadata_envelope(data_type, %{has_metadata: true, action: %{type: type}} = shape)
-       when type in [:create, :update, :destroy] do
-    "AshMetadata<#{data_type}, #{shape.rpc_action_name_pascal}Metadata>"
-  end
-
-  defp wrap_in_metadata_envelope(data_type, _shape), do: data_type
 end

@@ -258,19 +258,25 @@ defmodule AshKotlinMultiplatform.Rpc do
         the error. A handler that raises fails closed: the client gets an
         `internal_error` carrying an error id, and the server log carries the
         original error under the same id.
+
+        It sees the errors an action returns, an unknown filter or sort included. Any
+        other mistake in the request (an unknown field, a missing `fields`) does not
+        reach it, and neither does an exception that escapes the action.
         """
       ],
       show_raised_errors?: [
         type: :boolean,
         default: false,
         doc: """
-        Development only. `AshIntrospection.Rpc.Errors` then words EVERY error
-        from this domain by its own `Exception.message/1`, not only a raise:
-        a policy refusal sends Ash's full breakdown, with the actor, whenever
-        `config :ash, :policies, show_policy_breakdowns?: true` is also set,
-        and `type` and `shortMessage` become the exception's module name
-        (`unknown_error`, `request_error`). A client that matches on `type`
-        reads different values with it on.
+        Development only. EVERY error an action returns then sends its own
+        `Exception.message/1`, not only one `ash_rpc` has no words for. That text
+        can carry a password or a host name. A policy refusal sends Ash's full
+        breakdown, with the actor, when
+        `config :ash, :policies, show_policy_breakdowns?: true` is also set.
+        `type` becomes the exception's module name, so a client that matches on
+        `type` reads different values with it on.
+
+        An exception that escapes the action sends only its error id, either way.
         """
       ]
     ],
@@ -296,13 +302,6 @@ defmodule AshKotlinMultiplatform.Rpc do
   def codegen(args) do
     Mix.Task.reenable("ash_kotlin_multiplatform.codegen")
     Mix.Task.run("ash_kotlin_multiplatform.codegen", args)
-  end
-
-  @doc """
-  Returns the input field formatter for RPC requests.
-  """
-  def input_field_formatter do
-    AshKotlinMultiplatform.input_field_formatter()
   end
 
   @doc """

@@ -81,15 +81,6 @@ defmodule AshKotlinMultiplatform do
   end
 
   @doc """
-  Returns the input field formatter (client → server).
-
-  Defaults to :camel_case.
-  """
-  def input_field_formatter do
-    Application.get_env(:ash_kotlin_multiplatform, :input_field_formatter, :camel_case)
-  end
-
-  @doc """
   Returns the output field formatter (server → client).
 
   Defaults to :camel_case.
@@ -217,32 +208,5 @@ defmodule AshKotlinMultiplatform do
     end
   rescue
     _ -> false
-  end
-
-  @doc """
-  Returns the before request hook for RPC actions.
-
-  The hook is a Kotlin function name that will be called before each request.
-  """
-  def rpc_action_before_request_hook do
-    Application.get_env(:ash_kotlin_multiplatform, :rpc_action_before_request_hook, nil)
-  end
-
-  @doc """
-  Returns the after request hook for RPC actions.
-
-  The hook is a Kotlin function name that will be called after each request.
-  """
-  def rpc_action_after_request_hook do
-    Application.get_env(:ash_kotlin_multiplatform, :rpc_action_after_request_hook, nil)
-  end
-
-  @doc """
-  Returns the field names callback to use for interop.
-
-  Defaults to :interop_field_names.
-  """
-  def field_names_callback do
-    Application.get_env(:ash_kotlin_multiplatform, :field_names_callback, :interop_field_names)
   end
 end

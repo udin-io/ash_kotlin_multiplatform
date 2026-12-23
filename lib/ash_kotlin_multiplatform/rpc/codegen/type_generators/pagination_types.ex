@@ -23,6 +23,8 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.TypeGenerators.PaginationTypes do
   have decoded the un-paginated call.
   """
 
+  alias AshKotlinMultiplatform.Codegen.ClientNames
+
   @doc """
   Generates `AshPage<T>` and its serializer.
 
@@ -69,15 +71,15 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.TypeGenerators.PaginationTypes do
                 is JsonArray -> AshPage(results = decodeResults(input, json))
 
                 is JsonObject -> AshPage(
-                    results = json["results"]?.let { decodeResults(input, it) } ?: emptyList(),
-                    hasMore = json["hasMore"]?.jsonPrimitive?.booleanOrNull ?: false,
-                    limit = json["limit"]?.jsonPrimitive?.intOrNull,
-                    offset = json["offset"]?.jsonPrimitive?.intOrNull,
-                    count = json["count"]?.jsonPrimitive?.intOrNull,
-                    after = json["after"]?.jsonPrimitive?.contentOrNull,
-                    before = json["before"]?.jsonPrimitive?.contentOrNull,
-                    previousPage = json["previousPage"]?.jsonPrimitive?.contentOrNull,
-                    nextPage = json["nextPage"]?.jsonPrimitive?.contentOrNull
+                    results = json["#{ClientNames.wire(:results)}"]?.let { decodeResults(input, it) } ?: emptyList(),
+                    hasMore = json["#{ClientNames.wire(:has_more)}"]?.jsonPrimitive?.booleanOrNull ?: false,
+                    limit = json["#{ClientNames.wire(:limit)}"]?.jsonPrimitive?.intOrNull,
+                    offset = json["#{ClientNames.wire(:offset)}"]?.jsonPrimitive?.intOrNull,
+                    count = json["#{ClientNames.wire(:count)}"]?.jsonPrimitive?.intOrNull,
+                    after = json["#{ClientNames.wire(:after)}"]?.jsonPrimitive?.contentOrNull,
+                    before = json["#{ClientNames.wire(:before)}"]?.jsonPrimitive?.contentOrNull,
+                    previousPage = json["#{ClientNames.wire(:previous_page)}"]?.jsonPrimitive?.contentOrNull,
+                    nextPage = json["#{ClientNames.wire(:next_page)}"]?.jsonPrimitive?.contentOrNull
                 )
 
                 else -> throw SerializationException(
@@ -91,15 +93,15 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.TypeGenerators.PaginationTypes do
                 ?: throw SerializationException("AshPage encodes to JSON only")
 
             output.encodeJsonElement(buildJsonObject {
-                put("results", output.json.encodeToJsonElement(ListSerializer(element), value.results))
-                put("hasMore", value.hasMore)
-                value.limit?.let { put("limit", it) }
-                value.offset?.let { put("offset", it) }
-                value.count?.let { put("count", it) }
-                value.after?.let { put("after", it) }
-                value.before?.let { put("before", it) }
-                value.previousPage?.let { put("previousPage", it) }
-                value.nextPage?.let { put("nextPage", it) }
+                put("#{ClientNames.wire(:results)}", output.json.encodeToJsonElement(ListSerializer(element), value.results))
+                put("#{ClientNames.wire(:has_more)}", value.hasMore)
+                value.limit?.let { put("#{ClientNames.wire(:limit)}", it) }
+                value.offset?.let { put("#{ClientNames.wire(:offset)}", it) }
+                value.count?.let { put("#{ClientNames.wire(:count)}", it) }
+                value.after?.let { put("#{ClientNames.wire(:after)}", it) }
+                value.before?.let { put("#{ClientNames.wire(:before)}", it) }
+                value.previousPage?.let { put("#{ClientNames.wire(:previous_page)}", it) }
+                value.nextPage?.let { put("#{ClientNames.wire(:next_page)}", it) }
             })
         }
 
@@ -110,29 +112,6 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.TypeGenerators.PaginationTypes do
                 input.json.decodeFromJsonElement(ListSerializer(element), json)
             }
     }
-    """
-  end
-
-  @doc """
-  Generates pagination config types for request configuration.
-  """
-  def generate_pagination_config_types do
-    """
-    // Pagination config types
-    @Serializable
-    data class OffsetPaginationConfig(
-        val limit: Int? = null,
-        val offset: Int? = null,
-        val count: Boolean = false
-    )
-
-    @Serializable
-    data class KeysetPaginationConfig(
-        val limit: Int? = null,
-        val after: String? = null,
-        val before: String? = null,
-        val count: Boolean = false
-    )
     """
   end
 end

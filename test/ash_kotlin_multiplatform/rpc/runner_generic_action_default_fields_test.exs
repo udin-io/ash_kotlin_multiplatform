@@ -4,29 +4,16 @@
 
 defmodule AshKotlinMultiplatform.Rpc.RunnerGenericActionDefaultFieldsTest do
   @moduledoc """
-  A request with no `fields` gets the public attributes of the resource the
-  action returns (#88).
-
-  Before #88 the runner built that default from the resource that OWNS the
-  action. `Book.summarize` returns `Summary`, so a request without `fields`
-  answered with Book's five keys, every one `nil`. Generated Kotlin decodes
-  that into `Summary(label=null)` without an error, because `ashRpcJson`
-  ignores unknown keys.
-
-  A generic action returning a map that declares its `fields` had the same
-  bug and gets those field names. A map with no declared fields, and any
-  other return, is sent as before.
+  The `fields` a generated config starts with are the public attributes of what
+  the action returns, not of the resource that owns the action (#88).
   """
   use ExUnit.Case, async: true
 
-  alias AshKotlinMultiplatform.Rpc.Runner
-
-  defp run(params), do: Runner.run_action(:ash_kotlin_multiplatform, params)
+  import AshKotlinMultiplatform.Test.Requests
 
   test "an embedded resource return sends that resource's attributes" do
     assert %{"success" => true, "data" => data} =
-             run(%{
-               "action" => "summarize_book",
+             run_with_default_fields("summarize_book", %{
                "input" => %{"opts" => %{"label" => "Short"}}
              })
 
@@ -34,13 +21,13 @@ defmodule AshKotlinMultiplatform.Rpc.RunnerGenericActionDefaultFieldsTest do
   end
 
   test "a list of an embedded resource sends a list of its attributes" do
-    assert %{"success" => true, "data" => data} = run(%{"action" => "summarize_all"})
+    assert %{"success" => true, "data" => data} = run_with_default_fields("summarize_all")
 
     assert data == [%{"label" => "One"}, %{"label" => "Two"}]
   end
 
   test "a :struct instance_of return sends that resource's attributes" do
-    assert %{"success" => true, "data" => data} = run(%{"action" => "sample_author"})
+    assert %{"success" => true, "data" => data} = run_with_default_fields("sample_author")
 
     assert data == %{
              "id" => "00000000-0000-0000-0000-000000000001",
@@ -55,7 +42,7 @@ defmodule AshKotlinMultiplatform.Rpc.RunnerGenericActionDefaultFieldsTest do
   # return it, so the server sends it and the client reads it as JsonElement.
   # Nested selection still refuses to walk a relationship into it.
   test "an unpublished resource return sends that resource's attributes" do
-    assert %{"success" => true, "data" => data} = run(%{"action" => "reveal_secret"})
+    assert %{"success" => true, "data" => data} = run_with_default_fields("reveal_secret")
 
     assert data == %{
              "id" => "00000000-0000-0000-0000-000000000002",
@@ -73,13 +60,13 @@ defmodule AshKotlinMultiplatform.Rpc.RunnerGenericActionDefaultFieldsTest do
   end
 
   test "a map with declared fields sends those fields" do
-    assert %{"success" => true, "data" => data} = run(%{"action" => "tally_books"})
+    assert %{"success" => true, "data" => data} = run_with_default_fields("tally_books")
 
     assert data == %{"bookCount" => 2, "topTitle" => "Kindred"}
   end
 
   test "a map with no declared fields is sent as it is" do
-    assert %{"success" => true, "data" => data} = run(%{"action" => "raw_book_stats"})
+    assert %{"success" => true, "data" => data} = run_with_default_fields("raw_book_stats")
 
     assert data == %{"shelf_count" => 3}
   end
@@ -92,7 +79,7 @@ defmodule AshKotlinMultiplatform.Rpc.RunnerGenericActionDefaultFieldsTest do
                "fields" => ["id"]
              })
 
-    assert %{"success" => true, "data" => authors} = run(%{"action" => "list_authors"})
+    assert %{"success" => true, "data" => authors} = run_with_default_fields("list_authors")
     author = Enum.find(authors, &(&1["id"] == author_id))
 
     assert author == %{

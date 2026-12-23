@@ -7,33 +7,25 @@ defmodule AshKotlinMultiplatform.Rpc.RunnerErrorFormatterTest do
   An error response's keys follow `output_field_formatter`, the same way a
   success response's already do (#57).
 
-  `async: false`: every test here writes `:output_field_formatter`, which
-  `Rpc.Pipeline.request_config/0` reads on every call (docs/decisions.md,
-  "A test that writes application env must be `async: false`").
+  Each formatter is a second manifest, because the casing is fixed when the app
+  compiles.
   """
   use ExUnit.Case, async: false
 
+  @moduletag :capture_log
+
+  import AshKotlinMultiplatform.Test.Requests
+
   alias AshKotlinMultiplatform.Rpc.Codegen.KotlinStatic
-  alias AshKotlinMultiplatform.Rpc.Runner
-
-  setup do
-    on_exit(fn -> Application.delete_env(:ash_kotlin_multiplatform, :output_field_formatter) end)
-  end
-
-  defp run(params), do: Runner.run_action(:ash_kotlin_multiplatform, params)
-
-  defp put_formatter(formatter),
-    do: Application.put_env(:ash_kotlin_multiplatform, :output_field_formatter, formatter)
 
   # Row 1: to_client/1, an attribute constraint failure (core error path).
   test "an attribute error under :snake_case sends short_message, not shortMessage" do
-    put_formatter(:snake_case)
+    serve_with_formatter(:snake_case)
 
     assert %{"success" => false, "errors" => [error]} =
              run(%{"action" => "create_fault", "input" => %{"title" => "ab"}})
 
     assert error["short_message"] == "Invalid attribute"
-    assert error["field"] == "title"
     assert error["fields"] == ["title"]
     assert error["vars"]["min"] == 3
     refute Map.has_key?(error, "shortMessage")
@@ -42,16 +34,18 @@ defmodule AshKotlinMultiplatform.Rpc.RunnerErrorFormatterTest do
   # Row 2: to_client/1, a request-reason error whose vars/details nest another
   # dictionary (request-reason path) — the bug is wider than the top level.
   test "an unexpected getBy field formats the nested vars and details keys too" do
-    put_formatter(:snake_case)
+    serve_with_formatter(:snake_case)
 
     assert %{"success" => false, "errors" => [error]} =
              run(%{
                "action" => "fetch_author",
-               "getBy" => %{"id" => "x", "email" => "y"}
+               "get_by" => %{"id" => "x", "email" => "y"},
+               "fields" => ["id"]
              })
 
-    assert error["short_message"] == "Unexpected getBy fields"
-    assert error["details"]["allowed_fields"] == ["id"]
+    assert error["short_message"] == "Unexpected get_by fields"
+    assert error["vars"]["allowed_fields"] == "id"
+    assert text(error) =~ "Allowed fields: id"
     encoded = Jason.encode!(error)
     refute encoded =~ "allowedFields"
     refute encoded =~ "shortMessage"
@@ -68,10 +62,10 @@ defmodule AshKotlinMultiplatform.Rpc.RunnerErrorFormatterTest do
 
   # Row 3: result_unavailable/2, the "must not fail" path after an action ran.
   test "a result the encoder cannot format sends error_id under :snake_case" do
-    put_formatter(:snake_case)
+    serve_with_formatter(:snake_case)
 
     assert %{"success" => false, "errors" => [error]} =
-             run(%{"action" => "fault_bad_vector"})
+             run_with_default_fields("fault_bad_vector")
 
     assert Map.has_key?(error, "error_id")
     refute Map.has_key?(error, "errorId")
@@ -80,14 +74,14 @@ defmodule AshKotlinMultiplatform.Rpc.RunnerErrorFormatterTest do
   # Row 4: the generated Kotlin class annotates exactly the two keys that
   # change under :snake_case.
   test "generate_error_types/0 annotates short_message and error_id under :snake_case" do
-    put_formatter(:snake_case)
+    serve_with_formatter(:snake_case)
 
     kotlin = KotlinStatic.generate_error_types()
 
     assert kotlin =~ ~r/@SerialName\("short_message"\)\s*\n\s*val shortMessage/
     assert kotlin =~ ~r/@SerialName\("error_id"\)\s*\n\s*val errorId/
 
-    for canonical <- ["type", "message", "vars", "field", "fields", "path", "details"] do
+    for canonical <- ["type", "vars", "fields", "path", "details"] do
       refute kotlin =~ "@SerialName(\"#{canonical}\")"
     end
   end
@@ -95,12 +89,16 @@ defmodule AshKotlinMultiplatform.Rpc.RunnerErrorFormatterTest do
   # Row 5 (guard): every key the three probes above actually send is declared
   # by generate_error_types/0, under :snake_case.
   test "every key sent under :snake_case is covered by a declared property" do
-    put_formatter(:snake_case)
+    serve_with_formatter(:snake_case)
 
     responses = [
       run(%{"action" => "create_fault", "input" => %{"title" => "ab"}}),
-      run(%{"action" => "fetch_author", "getBy" => %{"id" => "x", "email" => "y"}}),
-      run(%{"action" => "fault_bad_vector"})
+      run(%{
+        "action" => "fetch_author",
+        "get_by" => %{"id" => "x", "email" => "y"},
+        "fields" => ["id"]
+      }),
+      run_with_default_fields("fault_bad_vector")
     ]
 
     sent =
@@ -130,8 +128,10 @@ defmodule AshKotlinMultiplatform.Rpc.RunnerErrorFormatterTest do
     assert MapSet.subset?(sent, declared_wire_names)
   end
 
-  # Row 7 (guard): no @SerialName at all under the default formatter.
-  test "generate_error_types/0 emits no @SerialName under the default :camel_case" do
-    refute KotlinStatic.generate_error_types() =~ "@SerialName"
+  # `message` is computed in Kotlin, so its raw text sits in another property.
+  test "generate_error_types/0 annotates only the message under the default :camel_case" do
+    assert ~r/@SerialName\("(\w+)"\)/
+           |> Regex.scan(KotlinStatic.generate_error_types(), capture: :all_but_first)
+           |> List.flatten() == ["message"]
   end
 end

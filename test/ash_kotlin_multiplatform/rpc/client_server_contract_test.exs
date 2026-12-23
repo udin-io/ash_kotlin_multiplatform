@@ -18,14 +18,12 @@ defmodule AshKotlinMultiplatform.Rpc.ClientServerContractTest do
   """
   use ExUnit.Case, async: true
 
+  import AshKotlinMultiplatform.Test.Requests
+
   alias AshKotlinMultiplatform.Codegen.ResourceSchemas
   alias AshKotlinMultiplatform.Codegen.TypeMapper
   alias AshKotlinMultiplatform.Rpc.Codegen.KotlinStatic
-  alias AshKotlinMultiplatform.Rpc.Runner
   alias AshKotlinMultiplatform.Test.Author
-
-  defp run(params), do: Runner.run_action(:ash_kotlin_multiplatform, params)
-  defp validate(params), do: Runner.validate_action(:ash_kotlin_multiplatform, params)
 
   defp create_author(name) do
     assert %{"success" => true, "data" => author} =
@@ -67,7 +65,7 @@ defmodule AshKotlinMultiplatform.Rpc.ClientServerContractTest do
         run(%{"action" => "create_fault", "input" => %{"title" => "ab"}}),
         run(%{"action" => "list_authors", "fields" => ["nope"]}),
         ExUnit.CaptureLog.with_log(fn ->
-          run(%{"action" => "fault_bad_vector"})
+          run_with_default_fields("fault_bad_vector")
         end)
         |> elem(0)
       ]
@@ -80,12 +78,14 @@ defmodule AshKotlinMultiplatform.Rpc.ClientServerContractTest do
             do: key
 
       declared =
-        ~r/val (\w+):/
+        ~r/(?:@SerialName\("(\w+)"\)\s+)?val (\w+):/
         |> Regex.scan(KotlinStatic.generate_error_types(), capture: :all_but_first)
-        |> List.flatten()
+        |> Enum.map(fn [wire_name, property] ->
+          if wire_name == "", do: property, else: wire_name
+        end)
         |> MapSet.new()
 
-      assert MapSet.subset?(MapSet.new(["field", "errorId", "vars"]), sent)
+      assert MapSet.subset?(MapSet.new(["fields", "errorId", "vars"]), sent)
       assert MapSet.difference(sent, declared) == MapSet.new()
     end
   end
@@ -93,21 +93,20 @@ defmodule AshKotlinMultiplatform.Rpc.ClientServerContractTest do
   describe "ValidationResult" do
     test "the server sends no class discriminator, so the sealed class must not need one" do
       assert validate(%{"action" => "create_todo", "input" => %{"title" => "Ship it"}}) ==
-               %{"success" => true, "valid" => true}
+               %{"success" => true}
 
       kotlin = KotlinStatic.generate_validation_types()
 
       assert kotlin =~ "@Serializable(with = ValidationResultSerializer::class)"
       assert kotlin =~ "JsonContentPolymorphicSerializer<ValidationResult>"
-      refute kotlin =~ "@SerialName(\"valid\")"
-      refute kotlin =~ "@SerialName(\"invalid\")"
+      assert kotlin =~ ~s(element.jsonObject["success"])
     end
 
-    test "an invalid changeset is discriminated by the same valid flag" do
-      assert %{"success" => true, "valid" => false, "errors" => [error]} =
+    test "an invalid form is told apart by the same flag" do
+      assert %{"success" => false, "errors" => [error]} =
                validate(%{"action" => "create_todo", "input" => %{}})
 
-      assert error["field"] == "title"
+      assert error["fields"] == ["title"]
     end
   end
 
@@ -125,26 +124,31 @@ defmodule AshKotlinMultiplatform.Rpc.ClientServerContractTest do
   end
 
   describe "RpcResult" do
-    test "declares no field for a key the server never sends" do
+    test "a read sends no metadata beside its data" do
       create_author("Octavia Butler")
 
-      assert %{"success" => true, "data" => _} = response = run(%{"action" => "list_authors"})
-      assert Map.keys(response) |> Enum.sort() == ["data", "success"]
+      assert %{"success" => true, "data" => _} =
+               response = run_with_default_fields("list_authors")
 
-      refute KotlinStatic.generate_generic_result_types() =~ "val metadata"
+      assert Map.keys(response) |> Enum.sort() == ["data", "success"]
     end
 
-    test "action metadata arrives inside data, not beside it" do
+    test "a write's metadata arrives beside data, where the class reads it" do
       response =
         run(%{
           "action" => "register_event",
           "input" => %{"name" => "Launch"},
+          "fields" => ["name"],
           "metadataFields" => ["registeredAt"]
         })
 
-      assert %{"success" => true, "data" => data} = response
-      refute Map.has_key?(response, "metadata")
-      assert data["metadata"] == %{"registeredAt" => ~U[2026-01-01 00:00:00Z]}
+      assert response == %{
+               "success" => true,
+               "data" => %{"name" => "Launch"},
+               "metadata" => %{"registeredAt" => "2026-01-01T00:00:00Z"}
+             }
+
+      assert KotlinStatic.generate_generic_result_types() =~ "val metadata: JsonElement? = null"
     end
   end
 
