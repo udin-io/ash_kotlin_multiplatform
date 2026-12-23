@@ -12,10 +12,10 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.FunctionGenerators.HttpRenderer do
 
   alias AshKotlinMultiplatform.Rpc.Codegen.FunctionGenerators.FunctionCore
   alias AshKotlinMultiplatform.Rpc.Codegen.Helpers.{ConfigBuilder, PayloadBuilder}
-  alias AshRpc.Case
 
   @doc """
-  Renders an HTTP execution function (suspend function with Ktor).
+  Renders an HTTP execution function (suspend function with Ktor), with the config
+  class and the payload function that `ChannelRenderer` uses too.
 
   `emitted` is every resource the same generation pass declares a class for.
   A generic action's return type names a class only from this list; see
@@ -28,12 +28,9 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.FunctionGenerators.HttpRenderer do
         action,
         rpc_action,
         rpc_action_name,
-        transport: :http,
         emitted: emitted
       )
 
-    function_name = Case.snake_to_camel_case(rpc_action_name)
-    config_name = "#{shape.rpc_action_name_pascal}Config"
     endpoint = AshKotlinMultiplatform.run_endpoint()
 
     # Generate the config type
@@ -54,9 +51,10 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.FunctionGenerators.HttpRenderer do
 
     """
     #{config_type}
-    suspend fun #{function_name}(
+    #{PayloadBuilder.payload_function(shape.function_name, shape.config_name, payload_code)}
+    suspend fun #{shape.function_name}(
         client: HttpClient,
-        config: #{config_name},
+        config: #{shape.config_name},
         endpoint: String = "#{endpoint}"
     ): RpcResult<#{return_type}> {
         return client.post(endpoint) {
@@ -64,16 +62,14 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.FunctionGenerators.HttpRenderer do
             config.headers.forEach { (key, value) ->
                 header(key, value)
             }
-            setBody(buildJsonObject {
-                #{payload_code}
-            })
+            setBody(#{PayloadBuilder.payload_function_name(shape.function_name)}(config))
         }.body()
     }
     """
   end
 
   @doc """
-  Renders an HTTP validation function.
+  Renders an HTTP validation function, with its config class and payload function.
   """
   def render_validation_function(resource, action, rpc_action, rpc_action_name) do
     shape =
@@ -84,7 +80,6 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.FunctionGenerators.HttpRenderer do
         rpc_action_name
       )
 
-    function_name = "validate#{shape.rpc_action_name_pascal}"
     endpoint = AshKotlinMultiplatform.validate_endpoint()
 
     # Generate validation-specific config
@@ -95,9 +90,10 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.FunctionGenerators.HttpRenderer do
 
     """
     #{config_type}
-    suspend fun #{function_name}(
+    #{PayloadBuilder.payload_function(shape.function_name, shape.config_name, payload_code)}
+    suspend fun #{shape.function_name}(
         client: HttpClient,
-        config: #{shape.rpc_action_name_pascal}ValidationConfig,
+        config: #{shape.config_name},
         endpoint: String = "#{endpoint}"
     ): ValidationResult {
         return client.post(endpoint) {
@@ -105,9 +101,7 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.FunctionGenerators.HttpRenderer do
             config.headers.forEach { (key, value) ->
                 header(key, value)
             }
-            setBody(buildJsonObject {
-                #{payload_code}
-            })
+            setBody(#{PayloadBuilder.payload_function_name(shape.function_name)}(config))
         }.body()
     }
     """
@@ -150,7 +144,7 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.FunctionGenerators.HttpRenderer do
     fields = fields ++ ["    val headers: Map<String, String> = emptyMap()"]
 
     """
-    data class #{shape.rpc_action_name_pascal}ValidationConfig(
+    data class #{shape.config_name}(
     #{Enum.join(fields, ",\n")}
     )
     """

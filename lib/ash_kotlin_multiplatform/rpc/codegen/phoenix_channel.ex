@@ -6,7 +6,10 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.PhoenixChannel do
   @moduledoc """
   Generates the Kotlin Phoenix Channel client: connection management with
   reconnection and heartbeats, channel join and leave, the push/receive
-  pattern, and an `AshRpcChannel` wrapper for RPC actions.
+  pattern, and `AshRpcChannel`, which the function of each action calls.
+
+  This text is the same for every application. What differs per action is in
+  `AshKotlinMultiplatform.Rpc.Codegen.FunctionGenerators.ChannelRenderer`.
 
   ## The wire format is owned here, not by kotlinx.serialization
 
@@ -43,13 +46,10 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.PhoenixChannel do
   """
 
   alias AshKotlinMultiplatform.Codegen.ClientNames
-  alias AshKotlinMultiplatform.Rpc.Codegen.Helpers.PayloadBuilder
 
   @doc """
-  Generates the complete Phoenix Channel client code for Kotlin.
-
-  Returns one string of top-level Kotlin declarations. Takes no resource and no
-  action: the same text is emitted for every application (issue #35).
+  Generates the socket, the channel and `AshRpcChannel`, as one string of top-level
+  Kotlin declarations.
   """
   def generate do
     """
@@ -618,7 +618,9 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.PhoenixChannel do
         private fun buildUrl(): String {
             val separator = if (url.contains("?")) "&" else "?"
             val allParams = params.filterKeys { it != "vsn" } + ("vsn" to PhoenixSerializer.VSN)
-            val queryParams = allParams.entries.joinToString("&") { "${it.key}=${it.value}" }
+            val queryParams = allParams.entries.joinToString("&") {
+                "${it.key.encodeURLParameter()}=${it.value.encodeURLParameter()}"
+            }
             return "$url$separator$queryParams"
         }
 
@@ -803,15 +805,7 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.PhoenixChannel do
             state = ChannelState.JOINING
             joinRef = socket.generateRef()
 
-            val payloadJson = ashRpcJson.encodeToJsonElement(params.mapValues { (_, v) ->
-                when (v) {
-                    is String -> JsonPrimitive(v)
-                    is Number -> JsonPrimitive(v)
-                    is Boolean -> JsonPrimitive(v)
-                    null -> JsonNull
-                    else -> JsonPrimitive(v.toString())
-                }
-            })
+            val payloadJson = ashFieldToJsonElement(params) { JsonPrimitive(it.toString()) }
 
             val push = Push(this, "phx_join", payloadJson, timeout)
             val ref = socket.generateRef()
@@ -909,33 +903,21 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.PhoenixChannel do
 
   defp generate_rpc_channel do
     """
-    #{PayloadBuilder.field_to_json_element_source("internal ")}
-
     /**
-     * AshRpcChannel provides a convenient wrapper for Ash RPC operations over Phoenix Channels.
+     * A channel that carries the app's Ash actions.
      *
-     * Example usage:
+     * The generated function of each action takes it in place of the HTTP client:
      * ```kotlin
-     * val socket = PhoenixSocket(client, "ws://localhost:4000/socket/websocket")
+     * val socket = PhoenixSocket(client, "ws://localhost:4000/socket/websocket", mapOf("token" to token))
      * socket.connect()
      *
-     * val rpcChannel = AshRpcChannel(socket, "rpc:lobby")
-     * rpcChannel.join()
+     * val channel = AshRpcChannel(socket, "rpc:lobby")
+     * channel.join().await()
      *
-     * // Call an RPC action
-     * val result = rpcChannel.call(
-     *     action = "list_todos",
-     *     input = mapOf("status" to "active"),
-     *     fields = listOf("id", "title", "status")
-     * )
-     *
-     * if (result.isSuccess()) {
-     *     val todos = result.dataAs<List<Todo>>()
-     *     println("Got todos: $todos")
-     * } else {
-     *     println("Error: ${result.errors}")
-     * }
+     * val result = listTodos(channel, ListTodosConfig(sort = "title"))
      * ```
+     *
+     * The socket says who is asking, so a config's `headers` have no effect here.
      */
     class AshRpcChannel(
         private val socket: PhoenixSocket,
@@ -952,16 +934,9 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.PhoenixChannel do
         suspend fun leave(timeout: Long = 10000L): Push = channel.leave(timeout)
 
         /**
-         * Call an Ash RPC action over the channel.
-         *
-         * @param action The action name (e.g., "list_todos", "create_todo")
-         * @param input The input parameters for the action
-         * @param fields The fields to return in the response
-         * @param timeout Timeout in milliseconds
-         * @return RpcResult<JsonElement> with the response data or errors. The channel
-         * takes the action name as a string, so there is no type to name here;
-         * `dataAs<T>()` is the way through (#22).
+         * Call an action by its name. It cannot name a record, filter, sort or page.
          */
+        @Deprecated("Call the generated function of the action with this channel, such as listTodos(channel, config). `call` goes away in 0.5.0.")
         suspend fun call(
             action: String,
             input: Map<String, Any?>? = null,
@@ -972,86 +947,51 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.PhoenixChannel do
             val payload = buildJsonObject {
                 put("#{ClientNames.wire(:action)}", action)
                 input?.let { inp ->
-                    put("#{ClientNames.wire(:input)}", ashRpcJson.encodeToJsonElement(inp.mapValues { (_, v) ->
-                        when (v) {
-                            is String -> JsonPrimitive(v)
-                            is Number -> JsonPrimitive(v)
-                            is Boolean -> JsonPrimitive(v)
-                            null -> JsonNull
-                            else -> JsonPrimitive(v.toString())
-                        }
-                    }))
+                    put("#{ClientNames.wire(:input)}", ashFieldToJsonElement(inp) { JsonPrimitive(it.toString()) })
                 }
-                putJsonArray("#{ClientNames.wire(:fields)}") {
-                    fields.forEach { field ->
-                        add(ashFieldToJsonElement(field))
-                    }
-                }
+                put("#{ClientNames.wire(:fields)}", ashFieldToJsonElement(fields))
                 tenant?.let { put("#{ClientNames.wire(:tenant)}", it) }
             }
 
-            val push = channel.push("rpc", payload, timeout)
-            val (status, response) = push.await()
+            return request("rpc", payload, timeout) { RpcResult(success = false, errors = listOf(it)) }
+        }
 
-            return when (status) {
-                PushStatus.OK -> {
-                    response?.let { resp ->
-                        try {
-                            ashRpcJson.decodeFromJsonElement<RpcResult<JsonElement>>(resp)
-                        } catch (e: Exception) {
-                            RpcResult<JsonElement>(
-                                success = false,
-                                errors = listOf(AshRpcError(
-                                    type = "deserialization_error",
-                                    messageTemplate = "Failed to deserialize response: ${e.message}",
-                                    shortMessage = "Deserialization failed"
-                                ))
-                            )
-                        }
-                    } ?: RpcResult<JsonElement>(
-                        success = false,
-                        errors = listOf(AshRpcError(
-                            type = "empty_response",
-                            messageTemplate = "Server returned empty response",
-                            shortMessage = "Empty response"
-                        ))
-                    )
-                }
-                PushStatus.ERROR -> {
-                    response?.let { resp ->
-                        try {
-                            ashRpcJson.decodeFromJsonElement<RpcResult<JsonElement>>(resp)
-                        } catch (e: Exception) {
-                            RpcResult<JsonElement>(
-                                success = false,
-                                errors = listOf(AshRpcError(
-                                    type = "error",
-                                    messageTemplate = resp.toString(),
-                                    shortMessage = "RPC Error"
-                                ))
-                            )
-                        }
-                    } ?: RpcResult<JsonElement>(
-                        success = false,
-                        errors = listOf(AshRpcError(
-                            type = "unknown_error",
-                            messageTemplate = "Unknown error occurred",
-                            shortMessage = "Unknown error"
-                        ))
-                    )
-                }
-                PushStatus.TIMEOUT -> {
-                    RpcResult<JsonElement>(
-                        success = false,
-                        errors = listOf(AshRpcError(
-                            type = "timeout",
-                            messageTemplate = "Request timed out after ${timeout}ms",
-                            shortMessage = "Timeout"
-                        ))
-                    )
+        // Sends a request and reads the reply as `T`. `failed` makes the result when
+        // there is no reply to read.
+        internal suspend inline fun <reified T> request(
+            event: String,
+            payload: JsonObject,
+            timeout: Long,
+            failed: (AshRpcError) -> T
+        ): T {
+            val (status, response) = exchange(event, payload, timeout)
+
+            if (status == PushStatus.TIMEOUT) {
+                return failed(channelError("timeout", "Request timed out after ${timeout}ms", "Timeout"))
+            }
+            if (response == null) {
+                return failed(channelError("empty_response", "The server sent no JSON", "Empty response"))
+            }
+
+            return try {
+                ashRpcJson.decodeFromJsonElement<T>(response)
+            } catch (e: Exception) {
+                if (status == PushStatus.ERROR) {
+                    failed(channelError("error", response.toString(), "RPC Error"))
+                } else {
+                    failed(channelError("deserialization_error", "Failed to deserialize response: ${e.message}", "Deserialization failed"))
                 }
             }
         }
+
+        internal suspend fun exchange(
+            event: String,
+            payload: JsonObject,
+            timeout: Long
+        ): Pair<PushStatus, JsonElement?> = channel.push(event, payload, timeout).await()
+
+        internal fun channelError(type: String, message: String, shortMessage: String) =
+            AshRpcError(type = type, messageTemplate = message, shortMessage = shortMessage)
 
         /**
          * Subscribe to real-time events on the channel.
@@ -1079,7 +1019,7 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.PhoenixChannel do
          * file — instead of base64 inside a JSON payload.
          *
          * The server receives `{:binary, data}` as the payload of `handle_in/3`.
-         * There is no RPC envelope around it: unlike [call], this sends the
+         * There is no RPC envelope around it: this sends the
          * bytes and nothing else, so the event name is what tells the server
          * what they are.
          *

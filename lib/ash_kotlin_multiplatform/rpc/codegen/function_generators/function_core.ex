@@ -29,7 +29,6 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.FunctionGenerators.FunctionCore do
   declares, so `AshKotlinMultiplatform.Rpc.Codegen` passes it in.
   """
   def build_execution_function_shape(resource, action, rpc_action, rpc_action_name, opts) do
-    transport = Keyword.get(opts, :transport, :http)
     emitted = Keyword.fetch!(opts, :emitted)
 
     rpc_action_name_pascal = Case.snake_to_pascal_case(rpc_action_name)
@@ -48,10 +47,11 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.FunctionGenerators.FunctionCore do
       rpc_action: rpc_action,
       rpc_action_name: rpc_action_name,
       rpc_action_name_pascal: rpc_action_name_pascal,
+      function_name: Case.snake_to_camel_case(rpc_action_name),
+      config_name: "#{rpc_action_name_pascal}Config",
       resource_name: resource_name,
       context: context,
       has_metadata: has_metadata,
-      transport: transport,
       emitted: emitted
     }
   end
@@ -71,6 +71,8 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.FunctionGenerators.FunctionCore do
       action: action,
       rpc_action_name: rpc_action_name,
       rpc_action_name_pascal: rpc_action_name_pascal,
+      function_name: "validate#{rpc_action_name_pascal}",
+      config_name: "#{rpc_action_name_pascal}ValidationConfig",
       context: context
     }
   end

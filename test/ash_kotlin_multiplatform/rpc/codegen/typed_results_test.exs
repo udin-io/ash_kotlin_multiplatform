@@ -28,7 +28,6 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.TypedResultsTest do
   alias AshKotlinMultiplatform.Manifest
   alias AshKotlinMultiplatform.Rpc.Codegen.FunctionGenerators.HttpRenderer
   alias AshKotlinMultiplatform.Rpc.Codegen.KotlinStatic
-  alias AshKotlinMultiplatform.Rpc.Codegen.PhoenixChannel
   alias AshKotlinMultiplatform.Rpc.Codegen.RpcConfigCollector
   alias AshKotlinMultiplatform.Test.{Author, Book, Event, Summary, Todo}
 
@@ -147,20 +146,11 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.TypedResultsTest do
     end
 
     test "keeps dataAs() for an untyped result" do
-      # The channel client takes the action name as a string, so it has no type
-      # to name. Through `ashRpcJson`, never a fresh Json (#54).
+      # A generic action that returns a map has no type to name. Through `ashRpcJson`, never a fresh Json (#54).
       kotlin = KotlinStatic.generate_generic_result_types()
 
       assert kotlin =~ "inline fun <reified T> RpcResult<JsonElement>.dataAs(): T?"
       assert kotlin =~ "ashRpcJson.decodeFromJsonElement<T>(it)"
-    end
-
-    test "the channel client returns the untyped one" do
-      kotlin = PhoenixChannel.generate()
-
-      assert kotlin =~ "): RpcResult<JsonElement> {"
-      assert kotlin =~ "decodeFromJsonElement<RpcResult<JsonElement>>(resp)"
-      refute kotlin =~ ~r/RpcResult\(/
     end
   end
 

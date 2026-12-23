@@ -4,13 +4,10 @@
 
 defmodule AshKotlinMultiplatform.Rpc.Codegen.Helpers.PayloadBuilderTest do
   @moduledoc """
-  #62: `config.fields` holds a nested selection Kotlin cannot statically type
-  narrower than `List<Any>`, and asking kotlinx-serialization to
-  `encodeToJsonElement` a value it only knows as `Any` throws
-  `SerializationException: Serializer for class 'Any' is not found` at
-  runtime, past a clean compile. This pins the fix at the Elixir level, so a
-  later edit can't quietly reintroduce the old call — even though the Kotlin
-  gate (`gradle run`, `Roundtrip.kt`) would also catch it.
+  A config's `fields` is a `List<Any>`, and kotlinx-serialization has no serializer
+  for `Any`: asking it for one throws at runtime, past a clean compile (#62). The
+  Kotlin gate runs the encoder that walks the list instead; this pins that every
+  request goes through it.
   """
   use ExUnit.Case, async: true
 
@@ -20,21 +17,13 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.Helpers.PayloadBuilderTest do
   defp payload_for(action_name, rpc_action_name) do
     action = Ash.Resource.Info.action(Event, action_name)
     context = ConfigBuilder.get_action_context(Event, action, %{})
-    PayloadBuilder.build_payload_code(rpc_action_name, context, include_fields: true)
+    PayloadBuilder.build_payload_code(rpc_action_name, context)
   end
 
-  describe "build_payload_code/3 with include_fields: true" do
-    test "never asks kotlinx to encode a fields element typed Any" do
-      refute payload_for(:read, :list_events) =~ "encodeToJsonElement(field)"
-    end
+  test "a request encodes its fields through the shared encoder, never through kotlinx" do
+    payload = payload_for(:read, :list_events)
 
-    test "walks a fields element by hand instead" do
-      assert payload_for(:read, :list_events) =~ "add(ashFieldToJsonElement(field))"
-    end
-
-    test "embeds the ashFieldToJsonElement local function" do
-      assert payload_for(:read, :list_events) =~
-               "fun ashFieldToJsonElement(value: Any?): JsonElement"
-    end
+    assert payload =~ ~s|put("fields", ashFieldToJsonElement(config.fields))|
+    refute payload =~ "encodeToJsonElement(config.fields)"
   end
 end

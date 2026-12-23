@@ -17,7 +17,7 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen do
   - Metadata types for action metadata
   - RPC functions (both functional and object-oriented styles)
   - Validation functions (if enabled)
-  - Phoenix Channel client (if enabled)
+  - Phoenix Channel client, and a channel function per action (if enabled)
   """
 
   alias AshKotlinMultiplatform.Manifest
@@ -34,7 +34,7 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen do
     PaginationTypes
   }
 
-  alias AshKotlinMultiplatform.Rpc.Codegen.FunctionGenerators.HttpRenderer
+  alias AshKotlinMultiplatform.Rpc.Codegen.FunctionGenerators.{ChannelRenderer, HttpRenderer}
   alias AshKotlinMultiplatform.Rpc.Codegen.PhoenixChannel
   alias AshRpc.Case
 
@@ -124,6 +124,7 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen do
         KotlinStatic.generate_type_aliases(),
         KotlinStatic.generate_money_type(),
         KotlinStatic.generate_shared_json(),
+        KotlinStatic.generate_field_encoder(),
         KotlinStatic.generate_http_client_factory(),
         KotlinStatic.generate_error_types(),
         # Resource data classes
@@ -162,7 +163,7 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen do
           "// Object-Oriented API"
         ),
         # Phoenix Channel client (if enabled)
-        maybe_generate_channel_client()
+        maybe_generate_channel_client(resources_and_actions, emitted)
       ]
       |> Enum.reject(&is_nil/1)
       |> Enum.reject(&(&1 == ""))
@@ -208,9 +209,7 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen do
     validation_fragments =
       if AshKotlinMultiplatform.generate_validation_functions?() do
         resources_and_actions
-        |> Enum.filter(fn {_resource, action, _rpc_action} ->
-          action.type in [:create, :update]
-        end)
+        |> Enum.filter(&validated?/1)
         |> Enum.map(fn {resource, action, rpc_action} ->
           {"validation for rpc_action :#{rpc_action.name} on #{inspect(resource)}",
            HttpRenderer.render_validation_function(resource, action, rpc_action, rpc_action.name)}
@@ -383,10 +382,7 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen do
     if AshKotlinMultiplatform.generate_validation_functions?() do
       validation_functions =
         resources_and_actions
-        |> Enum.filter(fn {_resource, action, _rpc_action} ->
-          # Only generate validation for actions that have input
-          action.type in [:create, :update]
-        end)
+        |> Enum.filter(&validated?/1)
         |> Enum.map(fn {resource, action, rpc_action} ->
           HttpRenderer.render_validation_function(resource, action, rpc_action, rpc_action.name)
         end)
@@ -442,7 +438,9 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen do
         method_name = determine_method_name(name)
 
         # Qualify with package name to avoid recursive call when method_name matches function_name
-        "    suspend fun #{method_name}(client: HttpClient, config: #{config_name}) = #{package_name}.#{function_name}(client, config)"
+        Enum.map_join(transports(), "\n", fn {name, type} ->
+          "    suspend fun #{method_name}(#{name}: #{type}, config: #{config_name}) = #{package_name}.#{function_name}(#{name}, config)"
+        end)
       end)
       |> Enum.join("\n")
 
@@ -451,6 +449,13 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen do
     #{functions}
     }
     """
+  end
+
+  # The first parameter of each function an action has.
+  defp transports do
+    if AshKotlinMultiplatform.generate_phoenix_channel_client?(),
+      do: [{"client", "HttpClient"}, {"channel", "AshRpcChannel"}],
+      else: [{"client", "HttpClient"}]
   end
 
   defp determine_method_name(action_name) do
@@ -467,12 +472,43 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen do
     end
   end
 
-  defp maybe_generate_channel_client do
+  defp maybe_generate_channel_client(resources_and_actions, emitted) do
     if AshKotlinMultiplatform.generate_phoenix_channel_client?() do
-      "// Phoenix Channel Client\n// Note: Requires Ktor WebSocket client dependency\n\n" <>
-        PhoenixChannel.generate()
-    else
-      nil
+      functions =
+        Enum.map_join(resources_and_actions, "\n", fn {resource, action, rpc_action} ->
+          ChannelRenderer.render_execution_function(
+            resource,
+            action,
+            rpc_action,
+            rpc_action.name,
+            emitted
+          )
+        end)
+
+      """
+      // Phoenix Channel Client
+      // Note: Requires Ktor WebSocket client dependency
+
+      #{PhoenixChannel.generate()}
+
+      // RPC functions over the channel
+      #{functions}
+
+      #{channel_validation_functions(resources_and_actions)}
+      """
     end
   end
+
+  defp channel_validation_functions(resources_and_actions) do
+    if AshKotlinMultiplatform.generate_validation_functions?() do
+      resources_and_actions
+      |> Enum.filter(&validated?/1)
+      |> Enum.map_join("\n", fn {resource, action, rpc_action} ->
+        ChannelRenderer.render_validation_function(resource, action, rpc_action, rpc_action.name)
+      end)
+    end
+  end
+
+  # Only an action that writes a form's input gets a validation function.
+  defp validated?({_resource, action, _rpc_action}), do: action.type in [:create, :update]
 end

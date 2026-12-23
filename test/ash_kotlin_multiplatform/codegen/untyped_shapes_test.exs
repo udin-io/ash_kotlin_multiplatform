@@ -97,7 +97,7 @@ defmodule AshKotlinMultiplatform.Codegen.UntypedShapesTest do
       kotlin
     end
 
-    # `fields: List<Any>` and `ashFieldToJsonElement(value: Any?)` are the
+    # `fields: List<Any>` and the parameters of `ashFieldToJsonElement` are the
     # exceptions: neither sits inside
     # a `@Serializable` declaration, so neither reaches a serializer through a
     # generated class (#62's `value` is a plain function parameter, walked by
@@ -108,7 +108,7 @@ defmodule AshKotlinMultiplatform.Codegen.UntypedShapesTest do
         |> anys()
         |> Enum.reject(&String.contains?(&1, "fields: List<Any>"))
         |> Enum.reject(&String.contains?(&1, "Map<String, Any?>"))
-        |> Enum.reject(&String.contains?(&1, "ashFieldToJsonElement(value: Any?)"))
+        |> Enum.reject(&String.contains?(&1, "fun ashFieldToJsonElement("))
 
       assert remaining == []
     end

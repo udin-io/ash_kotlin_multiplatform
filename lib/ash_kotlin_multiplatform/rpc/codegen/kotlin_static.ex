@@ -263,6 +263,37 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.KotlinStatic do
   defp java_time_encoded_value(_type), do: "value.toString()"
 
   @doc """
+  Generates the function that writes a value typed `Any` as JSON.
+
+  A `fields` list mixes names and nested selections, so its element type is `Any`,
+  and kotlinx-serialization finds no serializer for that at runtime, past a clean
+  compile (#62). This walks the value by its runtime type.
+
+  `other` says what to do with a type it does not know. The default refuses it.
+  """
+  def generate_field_encoder do
+    """
+    internal fun ashFieldToJsonElement(
+        value: Any?,
+        other: (Any) -> JsonElement = {
+            throw IllegalArgumentException("Cannot encode a value of type ${it::class.simpleName}")
+        }
+    ): JsonElement = when (value) {
+        null -> JsonNull
+        is JsonElement -> value
+        is String -> JsonPrimitive(value)
+        is Boolean -> JsonPrimitive(value)
+        is Number -> JsonPrimitive(value)
+        is Map<*, *> -> JsonObject(
+            value.entries.associate { (k, v) -> k.toString() to ashFieldToJsonElement(v, other) }
+        )
+        is List<*> -> JsonArray(value.map { ashFieldToJsonElement(it, other) })
+        else -> other(value)
+    }
+    """
+  end
+
+  @doc """
   Generates type aliases for common types.
   """
   def generate_type_aliases do
@@ -363,9 +394,9 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.KotlinStatic do
   record. `metadataAs<CreateNoteMetadata>()` reads it into the action's class. A
   read puts its metadata in each record instead, and only when asked.
 
-  `dataAs()` survives as an extension on `RpcResult<JsonElement>`, which is what
-  the Phoenix channel client returns: it takes the action name as a string, so
-  it has no type to name.
+  `dataAs()` is an extension on `RpcResult<JsonElement>`, for a result with no type
+  to name: a generic action that returns a map, or the channel's deprecated `call`,
+  which takes the action name as a string.
   """
   def generate_generic_result_types do
     """
@@ -381,7 +412,7 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.KotlinStatic do
         fun isError(): Boolean = !success
     }
 
-    // For an untyped result — the channel client's, or one decoded by hand.
+    // For an untyped result: a generic action's map, or one decoded by hand.
     // Through `ashRpcJson`, not a fresh Json: a date or an untyped map here is
     // the primary happy path, and its own Json carried no serializers (#54).
     inline fun <reified T> RpcResult<JsonElement>.dataAs(): T? {

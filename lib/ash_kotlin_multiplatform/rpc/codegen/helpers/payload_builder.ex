@@ -6,45 +6,26 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.Helpers.PayloadBuilder do
   @moduledoc """
   Builds RPC request payload structures for Kotlin code generation.
 
-  This module generates the payload construction code that will be used
-  in the generated Kotlin RPC functions to send requests to the server.
+  Each action gets one function that builds its request, and the web function and
+  the channel function both call it, so the two cannot send different requests.
   """
 
   alias AshKotlinMultiplatform.Codegen.ClientNames
 
   @doc """
-  The Kotlin source of a function that turns one `fields` element into a
-  `JsonElement` by an explicit `when` over its runtime type, instead of
-  asking kotlinx-serialization to resolve a serializer for `Any` (#62).
-
-  Embedded once per generated action as a local function
-  (`build_payload_code/3`), or once at file scope, prefixed `internal`, by
-  `PhoenixChannel.generate_rpc_channel/0` — both from this one Elixir source
-  so the two copies never drift apart. `visibility` is `""` for a local
-  declaration (Kotlin forbids a visibility modifier there) or `"internal "`
-  for the file-scope one.
+  The Kotlin function that builds an action's request from its config:
+  `createNotePayload(config)` for `create_note`.
   """
-  def field_to_json_element_source(visibility \\ "") do
+  def payload_function(function_name, config_name, code) do
     """
-    #{visibility}fun ashFieldToJsonElement(value: Any?): JsonElement = when (value) {
-        null -> JsonNull
-        is String -> JsonPrimitive(value)
-        is Boolean -> JsonPrimitive(value)
-        is Number -> JsonPrimitive(value)
-        is Map<*, *> -> JsonObject(
-            value.entries.associate { (k, v) ->
-                k.toString() to ashFieldToJsonElement(v)
-            }
-        )
-        is List<*> -> JsonArray(value.map { ashFieldToJsonElement(it) })
-        else -> throw IllegalArgumentException(
-            "Cannot encode field selection element of type " +
-                "${value::class.simpleName}"
-        )
+    internal fun #{payload_function_name(function_name)}(config: #{config_name}): JsonObject = buildJsonObject {
+        #{code}
     }
     """
-    |> String.trim()
   end
+
+  @doc "The name of the function `payload_function/3` declares."
+  def payload_function_name(function_name), do: "#{function_name}Payload"
 
   @doc """
   Generates the payload construction code for an RPC function.
@@ -67,15 +48,7 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.Helpers.PayloadBuilder do
     join(
       request_lines(rpc_action_name, context) ++
         [
-          field_to_json_element_source(),
-          """
-          putJsonArray("#{wire(:fields)}") {
-                          config.fields.forEach { field ->
-                              add(ashFieldToJsonElement(field))
-                          }
-                      }
-          """
-          |> String.trim(),
+          "put(\"#{wire(:fields)}\", ashFieldToJsonElement(config.fields))",
           context.supports_filtering && optional_line(:filter, "filter"),
           context.supports_sorting && "config.sort?.let { put(\"#{wire(:sort)}\", it) }",
           context.supports_pagination && optional_line(:page, "page"),
@@ -114,5 +87,5 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.Helpers.PayloadBuilder do
 
   defp wire(name), do: ClientNames.wire(name)
 
-  defp join(lines), do: lines |> Enum.filter(& &1) |> Enum.join("\n                ")
+  defp join(lines), do: lines |> Enum.filter(& &1) |> Enum.join("\n    ")
 end
