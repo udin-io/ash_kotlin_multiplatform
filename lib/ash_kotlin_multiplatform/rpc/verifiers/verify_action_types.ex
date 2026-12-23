@@ -16,7 +16,7 @@ defmodule AshKotlinMultiplatform.Rpc.Verifiers.VerifyActionTypes do
   used in action signatures have valid Kotlin-compatible field names.
   """
   use Spark.Dsl.Verifier
-  alias AshIntrospection.TypeSystem.Introspection
+  alias AshKotlinMultiplatform.Codegen.TypeIntrospection
   alias Spark.Dsl.Verifier
 
   # Suppress dialyzer warnings about MapSet opaque type
@@ -115,7 +115,7 @@ defmodule AshKotlinMultiplatform.Rpc.Verifiers.VerifyActionTypes do
 
     # Unwrap NewType if applicable
     {unwrapped_type, unwrapped_constraints} =
-      Introspection.unwrap_new_type(inner_type, inner_constraints, :interop_field_names)
+      TypeIntrospection.unwrap_new_type(inner_type, inner_constraints)
 
     validate_unwrapped_type(resource, unwrapped_type, unwrapped_constraints, context, visited)
   end
@@ -142,7 +142,7 @@ defmodule AshKotlinMultiplatform.Rpc.Verifiers.VerifyActionTypes do
         validate_struct_type(resource, constraints, context, visited)
 
       # Embedded resources - check public fields (skip if already visited)
-      Introspection.is_embedded_resource?(type) ->
+      TypeIntrospection.embedded_resource?(type) ->
         if MapSet.member?(visited, type) do
           []
         else
@@ -301,7 +301,7 @@ defmodule AshKotlinMultiplatform.Rpc.Verifiers.VerifyActionTypes do
 
   defp validate_new_type_fields(resource, new_type_module, context, visited) do
     {_unwrapped_type, unwrapped_constraints} =
-      Introspection.unwrap_new_type(new_type_module, [], :interop_field_names)
+      TypeIntrospection.unwrap_new_type(new_type_module, [])
 
     field_name_mappings = get_typed_struct_mappings(new_type_module)
 

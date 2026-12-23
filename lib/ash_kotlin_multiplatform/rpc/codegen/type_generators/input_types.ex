@@ -11,7 +11,7 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.TypeGenerators.InputTypes do
   """
 
   alias AshKotlinMultiplatform.Codegen.TypeMapper
-  alias AshIntrospection.Helpers
+  alias AshRpc.Case
 
   @doc """
   Generates input types for all RPC actions in the given domain configuration.
@@ -36,7 +36,7 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.TypeGenerators.InputTypes do
     action = Ash.Resource.Info.action(resource, action_name)
 
     if action do
-      input_class_name = "#{Helpers.snake_to_pascal_case(rpc_name)}Input"
+      input_class_name = "#{Case.snake_to_pascal_case(rpc_name)}Input"
 
       # Get all inputs: arguments + accepted attributes
       all_inputs = get_all_inputs(resource, action)
@@ -59,7 +59,7 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.TypeGenerators.InputTypes do
       end
     else
       # Fallback for missing action
-      input_class_name = "#{Helpers.snake_to_pascal_case(rpc_name)}Input"
+      input_class_name = "#{Case.snake_to_pascal_case(rpc_name)}Input"
 
       "@Serializable\nclass #{input_class_name}"
     end
@@ -216,7 +216,7 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.TypeGenerators.InputTypes do
   end
 
   defp property_declaration(wire_name) do
-    property = Helpers.snake_to_camel_case(wire_name)
+    property = Case.snake_to_camel_case(wire_name)
 
     if wire_name == property do
       {"", property}

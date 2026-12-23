@@ -37,7 +37,7 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen do
 
   alias AshKotlinMultiplatform.Rpc.Codegen.FunctionGenerators.HttpRenderer
   alias AshKotlinMultiplatform.Rpc.Codegen.PhoenixChannel
-  alias AshIntrospection.Helpers
+  alias AshRpc.Case
 
   @doc """
   Generates Kotlin code for the given OTP application.
@@ -440,8 +440,8 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen do
     functions =
       actions
       |> Enum.map(fn %{name: name} ->
-        function_name = Helpers.snake_to_camel_case(name)
-        config_name = "#{Helpers.snake_to_pascal_case(name)}Config"
+        function_name = Case.snake_to_camel_case(name)
+        config_name = "#{Case.snake_to_pascal_case(name)}Config"
 
         # Determine method name for OO API
         method_name = determine_method_name(name)
@@ -468,7 +468,7 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen do
       String.starts_with?(name_str, "update_") -> "update"
       String.starts_with?(name_str, "delete_") -> "delete"
       String.starts_with?(name_str, "destroy_") -> "destroy"
-      true -> Helpers.snake_to_camel_case(action_name)
+      true -> Case.snake_to_camel_case(action_name)
     end
   end
 

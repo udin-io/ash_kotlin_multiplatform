@@ -14,8 +14,8 @@ defmodule AshKotlinMultiplatform.Codegen.ResourceSchemas do
   """
 
   alias AshKotlinMultiplatform.Codegen.TypeMapper
-  alias AshIntrospection.Helpers
-  alias AshIntrospection.TypeSystem.Introspection
+  alias AshRpc.Case
+  alias AshKotlinMultiplatform.Codegen.TypeIntrospection
 
   @doc """
   Generates all schema types (data classes, embedded classes, enums, sealed
@@ -139,7 +139,7 @@ defmodule AshKotlinMultiplatform.Codegen.ResourceSchemas do
          unions}
 
       TypeMapper.is_union_type?(type) ->
-        union_types = Introspection.get_union_types_from_constraints(type, constraints)
+        union_types = TypeIntrospection.union_types(type, constraints)
         union_name = generate_union_name(resource, attr.name)
 
         {enums, [{union_name, union_types, "#{source} (union class)"} | unions]}
@@ -343,7 +343,7 @@ defmodule AshKotlinMultiplatform.Codegen.ResourceSchemas do
   end
 
   defp generate_union_subclass(parent_name, type_name, type_config) do
-    class_name = type_name |> Atom.to_string() |> Helpers.snake_to_pascal_case()
+    class_name = type_name |> Atom.to_string() |> Case.snake_to_pascal_case()
     serial_name = Atom.to_string(type_name)
 
     member_type = Keyword.get(type_config, :type)
@@ -423,7 +423,7 @@ defmodule AshKotlinMultiplatform.Codegen.ResourceSchemas do
   defp pascal_attr(attr_name) do
     attr_name
     |> Atom.to_string()
-    |> Helpers.snake_to_pascal_case()
+    |> Case.snake_to_pascal_case()
   end
 
   defp type_name_segment(resource) do
@@ -433,7 +433,7 @@ defmodule AshKotlinMultiplatform.Codegen.ResourceSchemas do
   defp format_field_name(name) do
     name
     |> Atom.to_string()
-    |> Helpers.snake_to_camel_case()
+    |> Case.snake_to_camel_case()
   end
 
   # The Kotlin property declaration for one field: `{annotation, property_name}`.
@@ -458,7 +458,7 @@ defmodule AshKotlinMultiplatform.Codegen.ResourceSchemas do
         AshKotlinMultiplatform.output_field_formatter()
       )
 
-    property = Helpers.snake_to_camel_case(wire_name)
+    property = Case.snake_to_camel_case(wire_name)
 
     if wire_name == property do
       {"", property}

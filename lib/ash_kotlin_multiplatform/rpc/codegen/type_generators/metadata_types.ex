@@ -11,7 +11,7 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.TypeGenerators.MetadataTypes do
   """
 
   alias AshKotlinMultiplatform.Codegen.TypeMapper
-  alias AshIntrospection.Helpers
+  alias AshRpc.Case
 
   @doc """
   Generates `AshMetadata<T, M>`, the envelope a mutation with exposed metadata
@@ -20,9 +20,8 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.TypeGenerators.MetadataTypes do
   Static: the same Kotlin for every application, emitted once per file.
 
   A create, update or destroy that exposes metadata does not return the record.
-  `AshIntrospection.Rpc.Pipeline.add_mutation_metadata/3` wraps it:
-  `%{data: record, metadata: %{...}}`. But only when some metadata survives —
-  the same function returns the bare record when `show_metadata` is empty, and
+  The server wraps it: `%{data: record, metadata: %{...}}`. But only when some
+  metadata survives — it returns the bare record when `show_metadata` is empty, and
   a client makes it empty by sending `metadataFields: []` or a field name the
   DSL does not expose (`AshKotlinMultiplatform.Rpc.Runner.narrow_metadata_fields/2`).
   Both shapes are reachable from one generated function, so the serializer reads
@@ -158,7 +157,7 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.TypeGenerators.MetadataTypes do
   """
   def generate_action_metadata_type(action, rpc_action, rpc_action_name) do
     exposed_fields = get_exposed_metadata_fields(rpc_action, action)
-    rpc_action_name_pascal = Helpers.snake_to_pascal_case(rpc_action_name)
+    rpc_action_name_pascal = Case.snake_to_pascal_case(rpc_action_name)
 
     if metadata_enabled?(exposed_fields) do
       all_metadata_fields = Map.get(action, :metadata, [])
@@ -183,7 +182,7 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.TypeGenerators.MetadataTypes do
           mapped_name =
             Keyword.get(metadata_field_names, metadata_field.name, metadata_field.name)
 
-          formatted_name = Helpers.snake_to_camel_case(mapped_name)
+          formatted_name = Case.snake_to_camel_case(mapped_name)
 
           # Add @SerialName if the formatted name differs from the original
           serial_name_annotation =

@@ -11,9 +11,9 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.FunctionGenerators.FunctionCore do
   """
 
   alias AshKotlinMultiplatform.Resource.Info, as: ResourceInfo
-  alias AshKotlinMultiplatform.Rpc.Codegen.Helpers.{ActionIntrospection, ConfigBuilder}
+  alias AshKotlinMultiplatform.Rpc.Codegen.Helpers.ConfigBuilder
   alias AshKotlinMultiplatform.Rpc.Codegen.TypeGenerators.MetadataTypes
-  alias AshIntrospection.Helpers
+  alias AshRpc.Case
 
   @doc """
   Builds the execution function shape for both HTTP and Channel transports.
@@ -33,7 +33,7 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.FunctionGenerators.FunctionCore do
     transport = Keyword.get(opts, :transport, :http)
     emitted = Keyword.fetch!(opts, :emitted)
 
-    rpc_action_name_pascal = Helpers.snake_to_pascal_case(rpc_action_name)
+    rpc_action_name_pascal = Case.snake_to_pascal_case(rpc_action_name)
     resource_name = AshKotlinMultiplatform.Resource.Info.kotlin_multiplatform_type_name!(resource)
     context = ConfigBuilder.get_action_context(resource, action, rpc_action)
 
@@ -46,13 +46,6 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.FunctionGenerators.FunctionCore do
     # Determine field selection capabilities
     has_fields = action.type != :destroy
 
-    is_optional_pagination =
-      action.type == :read and
-        not context.is_get_action and
-        ActionIntrospection.action_supports_pagination?(action) and
-        not ActionIntrospection.action_requires_pagination?(action) and
-        has_fields
-
     %{
       resource: resource,
       action: action,
@@ -63,8 +56,6 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.FunctionGenerators.FunctionCore do
       context: context,
       has_fields: has_fields,
       has_metadata: has_metadata,
-      is_optional_pagination: is_optional_pagination,
-      is_mutation: action.type in [:create, :update],
       transport: transport,
       emitted: emitted
     }
@@ -77,7 +68,7 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.FunctionGenerators.FunctionCore do
   They just validate input and return validation errors.
   """
   def build_validation_function_shape(resource, action, rpc_action, rpc_action_name, _opts \\ []) do
-    rpc_action_name_pascal = Helpers.snake_to_pascal_case(rpc_action_name)
+    rpc_action_name_pascal = Case.snake_to_pascal_case(rpc_action_name)
     context = ConfigBuilder.get_action_context(resource, action, rpc_action)
 
     %{
@@ -98,16 +89,13 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.FunctionGenerators.FunctionCore do
   and each was measured against a real response before it was written here:
 
   * **A destroy returns the destroyed record**, not a boolean.
-    `AshIntrospection.Rpc.Pipeline.execute_destroy_action/3` bulk-destroys with
-    `return_records?: true` and hands back `records: [record]`.
   * **A read that supports pagination returns `AshPage<T>`**, which reads both
     the bare list and the page object — see
     `AshKotlinMultiplatform.Rpc.Codegen.TypeGenerators.PaginationTypes`. Ash 3
     defaults every read to offset and keyset pagination, so this is the common
     branch, not the exotic one.
-  * **A mutation that exposes metadata returns `AshMetadata<T, M>`**, because
-    `AshIntrospection.Rpc.Pipeline.add_mutation_metadata/3` wraps the record —
-    see `AshKotlinMultiplatform.Rpc.Codegen.TypeGenerators.MetadataTypes`. A
+  * **A mutation that exposes metadata returns `AshMetadata<T, M>`**, because the
+    server wraps the record — see `AshKotlinMultiplatform.Rpc.Codegen.TypeGenerators.MetadataTypes`. A
     read does not wrap; it merges the metadata into each record instead.
 
   A get action keeps the resource type rather than a nullable one: `data` is
@@ -135,10 +123,7 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.FunctionGenerators.FunctionCore do
     |> wrap_in_metadata_envelope(shape)
   end
 
-  # Classified by `Resource.Info.returned_resource/1` rather than by
-  # `AshIntrospection.Codegen.ActionIntrospection.action_returns_field_selectable_type?/1`,
-  # which has no branch for a bare resource module and so answers
-  # `:not_field_selectable_type` for every embedded return. `Rpc.Runner` uses
+  # Classified by `Resource.Info.returned_resource/1`. `Rpc.Runner` uses
   # the same function for its default fields, so the class named here is the
   # shape a request with no `fields` receives (#88).
   defp data_type(%{action: %{type: :action} = action, emitted: emitted}) do

@@ -11,9 +11,8 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.Helpers.ConfigBuilder do
   """
 
   alias AshKotlinMultiplatform.Codegen.TypeMapper
-  alias AshKotlinMultiplatform.Rpc.Codegen.Helpers.ActionIntrospection
   alias AshKotlinMultiplatform.Rpc.Codegen.TypeGenerators.MetadataTypes
-  alias AshIntrospection.Helpers
+  alias AshRpc.Case
 
   @doc """
   Gets the action context - a map of values indicating what features the action supports.
@@ -58,13 +57,39 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.Helpers.ConfigBuilder do
     %{
       requires_tenant: AshKotlinMultiplatform.requires_tenant_parameter?(resource),
       identities: identities,
-      supports_pagination: list_read? and ActionIntrospection.action_supports_pagination?(action),
+      supports_pagination:
+        list_read? and AshRpc.Introspection.action_supports_pagination?(action),
       supports_filtering: list_read? and Map.get(rpc_action, :enable_filter?, true),
       supports_sorting: list_read? and Map.get(rpc_action, :enable_sort?, true),
       get_by: get_by,
-      action_input_type: ActionIntrospection.action_input_type(resource, action),
+      action_input_type: action_input_type(resource, action),
       is_get_action: is_get_action
     }
+  end
+
+  # `:none` when the action takes no public input, `:required` when at least one
+  # has neither a default nor permission to be nil, `:optional` otherwise.
+  defp action_input_type(resource, action) do
+    arguments = Enum.filter(action.arguments, & &1.public?)
+
+    attributes =
+      (Map.get(action, :accept) || [])
+      |> Enum.map(&Ash.Resource.Info.attribute(resource, &1))
+      |> Enum.reject(&is_nil/1)
+
+    cond do
+      arguments == [] and attributes == [] -> :none
+      Enum.any?(arguments, &required_input?/1) -> :required
+      Enum.any?(attributes, &required_attribute?(&1, action)) -> :required
+      true -> :optional
+    end
+  end
+
+  defp required_input?(input), do: not input.allow_nil? and is_nil(input.default)
+
+  defp required_attribute?(attribute, action) do
+    attribute.name not in Map.get(action, :allow_nil_input, []) and
+      (attribute.name in Map.get(action, :require_attributes, []) or required_input?(attribute))
   end
 
   @doc """
@@ -82,7 +107,7 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.Helpers.ConfigBuilder do
   A string containing the Kotlin data class definition.
   """
   def generate_config_type(resource, action, rpc_action, rpc_action_name) do
-    rpc_action_name_pascal = Helpers.snake_to_pascal_case(rpc_action_name)
+    rpc_action_name_pascal = Case.snake_to_pascal_case(rpc_action_name)
     context = get_action_context(resource, action, rpc_action)
 
     fields = []
@@ -175,13 +200,13 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.Helpers.ConfigBuilder do
     field_defs =
       Enum.map(fields, fn
         {name, type, true, default} ->
-          "    val #{Helpers.snake_to_camel_case(name)}: #{type} = #{default}"
+          "    val #{Case.snake_to_camel_case(name)}: #{type} = #{default}"
 
         {name, type, true} ->
-          "    val #{Helpers.snake_to_camel_case(name)}: #{type}? = null"
+          "    val #{Case.snake_to_camel_case(name)}: #{type}? = null"
 
         {name, type, false} ->
-          "    val #{Helpers.snake_to_camel_case(name)}: #{type}"
+          "    val #{Case.snake_to_camel_case(name)}: #{type}"
       end)
 
     """
@@ -207,7 +232,7 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.Helpers.ConfigBuilder do
       Enum.map_join(get_by, ",\n", fn field_name ->
         attribute = Ash.Resource.Info.attribute(resource, field_name)
         kotlin_type = TypeMapper.get_kotlin_type_for_type(attribute.type, attribute.constraints)
-        camel_name = Helpers.snake_to_camel_case(field_name)
+        camel_name = Case.snake_to_camel_case(field_name)
         serial_name = Atom.to_string(field_name)
 
         annotation =

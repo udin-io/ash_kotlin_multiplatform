@@ -46,9 +46,7 @@ defmodule AshKotlinMultiplatform.Resource.Info do
   internal name, or `nil` when the resource declares no such override.
 
   An atom passes through unchanged, because an atom is already an internal
-  name. That is the contract
-  `AshIntrospection.Rpc.FieldProcessing.FieldSelector` expects — its own
-  fallback is `if is_atom(field_name), do: field_name, else: nil` — and it calls
+  name. That is the contract the field selector expects, and it calls
   this twice per field: once with the client string, then again with whatever
   the first call returned. Answering `nil` to the second call made a mapped
   field unselectable: `"addressLine1"` resolved to `:address_line_1` and then
@@ -94,7 +92,7 @@ defmodule AshKotlinMultiplatform.Resource.Info do
   @spec client_field_name(module(), atom(), atom()) :: String.t()
   def client_field_name(resource, field_name, formatter) do
     case Keyword.get(kotlin_multiplatform_field_names(resource), field_name) do
-      nil -> AshIntrospection.FieldFormatter.format_field_name(field_name, formatter)
+      nil -> AshRpc.FieldFormatter.format_field_name(field_name, formatter)
       override -> to_string(override)
     end
   end
@@ -222,9 +220,9 @@ defmodule AshKotlinMultiplatform.Resource.Info do
 
   Drops a top-level `{:array, _}` and takes its `:items` constraints, then
   unwraps a NewType with
-  `AshIntrospection.TypeSystem.Introspection.unwrap_new_type/3`. That is the
-  order `AshIntrospection.Rpc.FieldProcessing.FieldSelector.select_fields/5`
-  unwraps in, so codegen and the runner see the type the field selector sees.
+  `AshKotlinMultiplatform.Codegen.TypeIntrospection.unwrap_new_type/2`. The
+  field selector unwraps in the same order, so codegen and the runner see the
+  type it sees.
 
   Returns `nil` for an action that is not generic or declares no return type.
   """
@@ -238,7 +236,7 @@ defmodule AshKotlinMultiplatform.Resource.Info do
         type -> {type, constraints}
       end
 
-    AshIntrospection.TypeSystem.Introspection.unwrap_new_type(type, constraints)
+    AshKotlinMultiplatform.Codegen.TypeIntrospection.unwrap_new_type(type, constraints)
   end
 
   def returned_type(_action), do: nil

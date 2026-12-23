@@ -12,7 +12,7 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.FunctionGenerators.HttpRenderer do
 
   alias AshKotlinMultiplatform.Rpc.Codegen.FunctionGenerators.FunctionCore
   alias AshKotlinMultiplatform.Rpc.Codegen.Helpers.{ConfigBuilder, PayloadBuilder}
-  alias AshIntrospection.Helpers
+  alias AshRpc.Case
 
   @doc """
   Renders an HTTP execution function (suspend function with Ktor).
@@ -32,7 +32,7 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.FunctionGenerators.HttpRenderer do
         emitted: emitted
       )
 
-    function_name = Helpers.snake_to_camel_case(rpc_action_name)
+    function_name = Case.snake_to_camel_case(rpc_action_name)
     config_name = "#{shape.rpc_action_name_pascal}Config"
     endpoint = AshKotlinMultiplatform.run_endpoint()
 

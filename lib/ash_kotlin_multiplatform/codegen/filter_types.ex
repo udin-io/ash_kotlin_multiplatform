@@ -41,7 +41,7 @@ defmodule AshKotlinMultiplatform.Codegen.FilterTypes do
   ```
   """
 
-  alias AshIntrospection.FieldFormatter
+  alias AshRpc.FieldFormatter
   alias AshKotlinMultiplatform.Codegen.TypeMapper
 
   @doc """
@@ -391,7 +391,7 @@ defmodule AshKotlinMultiplatform.Codegen.FilterTypes do
   defp format_field(field_name) do
     field_name
     |> to_string()
-    |> AshIntrospection.Helpers.snake_to_camel_case()
+    |> AshRpc.Case.snake_to_camel_case()
   end
 
   defp format_field_for_client(field_name, resource) do

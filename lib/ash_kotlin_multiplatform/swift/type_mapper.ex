@@ -15,7 +15,7 @@ defmodule AshKotlinMultiplatform.Swift.TypeMapper do
   - Custom type overrides
   """
 
-  alias AshIntrospection.TypeSystem.Introspection
+  alias AshKotlinMultiplatform.Codegen.TypeIntrospection
 
   @doc """
   Returns the Swift type for an Ash attribute.
@@ -133,17 +133,14 @@ defmodule AshKotlinMultiplatform.Swift.TypeMapper do
   # Check if it's an embedded resource
   defp map_type(type, constraints) when is_atom(type) do
     cond do
-      Introspection.is_embedded_resource?(type) ->
+      TypeIntrospection.embedded_resource?(type) ->
         get_swift_class_name(type)
 
       Ash.Type.NewType.new_type?(type) ->
         {unwrapped_type, unwrapped_constraints} =
-          Introspection.unwrap_new_type(type, constraints, &has_interop_field_names?/1)
+          TypeIntrospection.unwrap_new_type(type, constraints)
 
         do_get_swift_type(unwrapped_type, unwrapped_constraints)
-
-      Introspection.is_ash_type?(type) ->
-        "Any"
 
       true ->
         "Any"
@@ -151,17 +148,6 @@ defmodule AshKotlinMultiplatform.Swift.TypeMapper do
   end
 
   defp map_type(_, _constraints), do: "Any"
-
-  @doc """
-  Checks if a module has interop_field_names/0 callback.
-  """
-  def has_interop_field_names?(nil), do: false
-
-  def has_interop_field_names?(module) when is_atom(module) do
-    Code.ensure_loaded?(module) && function_exported?(module, :interop_field_names, 0)
-  end
-
-  def has_interop_field_names?(_), do: false
 
   @doc """
   Generates a Swift class name from an Elixir module.

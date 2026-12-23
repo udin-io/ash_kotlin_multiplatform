@@ -34,7 +34,7 @@ there rather than here if you are joining the project.
 
 ## Requirements
 
-- Elixir 1.17+
+- Elixir 1.18+
 - Ash 3.42.1+
 - Kotlin 1.9+ (for generated code)
 - Ktor 2.0+ (for HTTP client)

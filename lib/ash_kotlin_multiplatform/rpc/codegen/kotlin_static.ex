@@ -328,7 +328,7 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.KotlinStatic do
 
     lines =
       Enum.map(properties, fn {canonical, property, type} ->
-        wire_name = AshIntrospection.FieldFormatter.format_field_name(canonical, formatter)
+        wire_name = AshRpc.FieldFormatter.format_field_name(canonical, formatter)
         prefix = if wire_name == property, do: "", else: "@SerialName(\"#{wire_name}\")\n    "
         "    #{prefix}val #{property}: #{type}"
       end)
@@ -361,8 +361,8 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.KotlinStatic do
   """
   # No `metadata` property. `Rpc.Runner.build_success_response/1` returns
   # `success` and `data` and nothing else, and action metadata reaches the
-  # client *inside* `data` — `AshIntrospection.Rpc.Pipeline.add_metadata/4`
-  # merges the exposed fields into the record. A top-level `metadata` promised a
+  # client *inside* `data`: the server merges the exposed fields into the
+  # record. A top-level `metadata` promised a
   # key the server has never sent, so it decoded as `null` every time and sent
   # readers looking for it in the wrong place (#24).
   def generate_generic_result_types do
