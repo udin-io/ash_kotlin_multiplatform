@@ -78,14 +78,20 @@ defmodule AshKotlinMultiplatform.Rpc.Verifiers.VerifyActionTypes do
   # CRUD actions return the resource itself, which is already validated by resource verifiers
   defp validate_return_type(_resource, _rpc_action, _action), do: []
 
-  # Only `?` is rejected. A `_1` suffix compiles as a Kotlin property and keeps
-  # its raw name on the wire, so rejecting it would break working configs.
+  # Only `?` is rejected. A `_1` suffix compiles as a Kotlin property, so
+  # rejecting it would break working configs.
   defp validate_argument_names(resource, rpc_action, action) do
+    overrides =
+      resource
+      |> AshKotlinMultiplatform.Resource.Info.kotlin_multiplatform_argument_names()
+      |> Keyword.get(action.name, [])
+
     action.arguments
     |> Enum.filter(& &1.public?)
     |> Enum.filter(fn argument ->
-      resource
-      |> AshKotlinMultiplatform.Resource.Info.client_argument_name(action.name, argument.name)
+      overrides
+      |> Keyword.get(argument.name, argument.name)
+      |> to_string()
       |> String.contains?("?")
     end)
     |> Enum.map(fn argument ->

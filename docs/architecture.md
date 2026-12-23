@@ -195,6 +195,20 @@ file — a field typed `AshMoney` in a file that declares none does not compile
 (#30). `Ash.Type.Vector`, `AshPostgres.Ltree` and `AshDoubleEntry.ULID` need no
 declaration: they map to `List<Double>`, `List<String>` and `String`.
 
+Every name the generated client sends or reads comes from
+`Codegen.ClientNames`, which reads the names `ash_rpc` wrote into the persisted
+manifest: a field's, a relationship's and an action input's (#151). The server
+will match a request against the same manifest, so the two cannot spell a name
+differently. `Codegen.DefaultFields` walks that manifest once more for the list
+a config's `fields` starts with: every public attribute of what the action
+returns, with a selection inside each embedded resource, struct, typed map and
+union. It leaves out relationships, calculations and aggregates, and stops at a
+type that contains itself.
+
+A union reaches the client as an object with one key, `{"note": {...}}`, so the
+sealed class `ResourceSchemas` writes carries its own serializer. The
+`type` key kotlinx-serialization looks for is never sent.
+
 `ConfigBuilder.get_action_context/3` turns the `rpc_action` options into the
 context that both `ConfigBuilder` and `PayloadBuilder` read, and the two have
 to agree key for key (#25). `get_by` adds a `@Serializable` lookup class —
@@ -404,6 +418,7 @@ sequenceDiagram
     B->>S: persist :undecorated_manifest and :manifest
     B->>D: DecorateManifest runs next
     D->>D: decorate(manifest, :ash_kotlin_multiplatform, Rpc.Pipeline.build_config())
+    D->>D: AshRpc.Manifest.Decorator.decorate(manifest, Rpc.MappingSource)<br/>adds the client names code generation reads (issue 151)
     D->>S: persist the decorated :manifest,<br/>:rpc_action_lookup and :typed_query_lookup
 ```
 

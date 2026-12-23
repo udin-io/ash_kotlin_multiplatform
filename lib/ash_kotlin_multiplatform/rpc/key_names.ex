@@ -73,20 +73,23 @@ defmodule AshKotlinMultiplatform.Rpc.KeyNames do
   @doc """
   Parses a request's `input` map for `action_name`.
 
-  A top-level key that an `argument_names` override of that action names
-  becomes the argument's name. Every other key goes through `parse/3`, so the
-  raw Elixir name of a renamed argument still reaches it: a client built
-  before the rename keeps working. When a request carries both, the override's
+  A top-level key that an `argument_names` override of that action names, or
+  that the manifest gives one of its inputs, becomes the input's name:
+  `contactLine2` is `contact_line_2`, which its letters alone do not say. Every
+  other key goes through `parse/3`, so the raw Elixir name of a renamed argument
+  still reaches it: a client built before the rename keeps working. When a request carries both, the override's
   value wins, because the override is what the generated client sends (#23).
 
   Top level only: a nested map's keys are never argument names.
   """
   @spec parse_input(term(), module(), atom(), map()) :: term()
   def parse_input(input, resource, action_name, config) when is_map(input) do
+    client_names = input_client_names(resource, action_name, config)
+
     input
     |> Enum.map(fn
       {key, value} when is_binary(key) ->
-        case ResourceInfo.original_argument_name(resource, action_name, key) do
+        case ResourceInfo.original_argument_name(resource, action_name, key) || client_names[key] do
           nil ->
             parse_entry({key, value}, resource, config)
 
@@ -102,6 +105,16 @@ defmodule AshKotlinMultiplatform.Rpc.KeyNames do
   end
 
   def parse_input(input, resource, _action_name, config), do: parse(input, resource, config)
+
+  defp input_client_names(resource, action_name, %{manifest: manifest}) do
+    manifest
+    |> AshRpc.Manifest.action_lookup()
+    |> Map.get({resource, action_name})
+    |> AshRpc.Manifest.Custom.action_expected_input_keys()
+    |> Kernel.||(%{})
+  end
+
+  defp input_client_names(_resource, _action_name, _config), do: %{}
 
   defp parse_entry({key, value}, resource, config) when is_binary(key) do
     {source, internal_key} = resolve_key(key, resource)

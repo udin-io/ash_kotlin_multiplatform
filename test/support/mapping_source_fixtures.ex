@@ -71,6 +71,13 @@ defmodule AshKotlinMultiplatform.Test.MappingSource.PricedDomain do
   end
 end
 
+defmodule AshKotlinMultiplatform.Test.MappingSource.PricedManifest do
+  @moduledoc false
+  use AshKotlinMultiplatform.Manifest,
+    otp_app: :ash_kotlin_multiplatform,
+    domains: [AshKotlinMultiplatform.Test.MappingSource.PricedDomain]
+end
+
 defmodule AshKotlinMultiplatform.Test.MappingSource.Clashing do
   @moduledoc false
   use Ash.Resource,

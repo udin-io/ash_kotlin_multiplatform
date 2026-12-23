@@ -254,7 +254,8 @@ data class Todo(
 // Configuration for actions
 data class CreateTodoConfig(
     val input: CreateTodoInput,
-    val fields: List<Any> = emptyList(),
+    // Every public field by default; pass a shorter list to ask for less.
+    val fields: List<Any> = listOf("id", "title", "isDone", "createdAt"),
     val headers: Map<String, String> = emptyMap()
 )
 
@@ -403,7 +404,9 @@ kotlin_multiplatform do
   # Custom Kotlin class name (default: resource module name)
   type_name "MyCustomName"
 
-  # Map field names to valid Kotlin identifiers
+  # Map field names to valid Kotlin identifiers. A field without an entry goes
+  # over the wire as `output_field_formatter` writes it: `due_date` is
+  # `dueDate`, in a request and in a response.
   field_names elixir_name: :kotlinName
 
   # Map argument names per action. Required for an exposed action's argument

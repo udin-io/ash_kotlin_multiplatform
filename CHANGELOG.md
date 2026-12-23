@@ -7,6 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking: the floor moves to Elixir 1.18, and `ash_rpc` 0.3 is a new
+  dependency (#151).** Code generation runs on it. Requests still go through
+  `ash_introspection`.
+- **Breaking: the generated Kotlin sends every input and `getBy` field under
+  its client name (#151).** `startsOn` goes out, never `starts_on`, and an
+  `argument_names` or `field_names` override is still used as written. The
+  server takes both spellings, so an app built before this keeps working.
+- **Breaking: a config's `fields` starts as the action's public fields, not an
+  empty list (#151).** Each embedded resource, struct, typed map and union in it
+  gets its own selection. Pass your own list to ask for less.
+- **Breaking: a tuple attribute is a `Map<String, JsonElement>` (#151).** The
+  server sends `{"x": 1, "y": 2}`, and the `List<JsonElement>` we generated
+  could not decode it.
+- **Breaking: more mistakes stop the compile (#151).** The manifest refuses two
+  inputs or fields with one client name, a `:struct` without `instance_of`, a
+  custom type stored as a map that declares no fields, and an `rpc_action` on a
+  resource without `extensions: [AshKotlinMultiplatform.Resource]`. Each message
+  names the resource and the fix.
+
+### Removed
+
+- `AshKotlinMultiplatform.Resource.Info.client_argument_name/3` (#151). The
+  manifest holds the name.
+
+### Fixed
+
+- A generated union class decodes what the server sends, `{"note": {...}}`, and
+  sends the same shape back (#151). It looked for a `type` key before and threw.
+- The generated filter type of a renamed relationship uses the new name (#151).
+- The server finds an argument whose name ends in a number under its client
+  name: `contactLine2` is `contact_line_2` (#151).
+
 ## [0.3.0] - 2026-12-23
 
 This is a **breaking** release, and the last one on `ash_introspection`. An app

@@ -98,25 +98,6 @@ defmodule AshKotlinMultiplatform.Resource.Info do
   end
 
   @doc """
-  The name an action argument takes on the wire, as a string.
-
-  An `argument_names` override for that action wins and is used verbatim.
-  Without one the raw argument name is the wire name, which is what the input
-  parser has always accepted: `pen_name`, not `penName`.
-
-      # argument_names sign_up: [anonymous?: :anonymous]
-      client_argument_name(Author, :sign_up, :anonymous?) # => "anonymous"
-      client_argument_name(Author, :sign_up, :pen_name)   # => "pen_name"
-  """
-  @spec client_argument_name(module(), atom(), atom()) :: String.t()
-  def client_argument_name(resource, action_name, argument_name) do
-    case resource |> argument_overrides(action_name) |> Keyword.get(argument_name) do
-      nil -> Atom.to_string(argument_name)
-      override -> to_string(override)
-    end
-  end
-
-  @doc """
   The argument a client name stands for on `action_name`, or `nil` when no
   `argument_names` override of that action is `client_name`.
   """

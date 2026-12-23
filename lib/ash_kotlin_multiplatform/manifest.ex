@@ -183,6 +183,26 @@ defmodule AshKotlinMultiplatform.Manifest do
     do: Spark.Dsl.Extension.get_persisted(manifest_module, :manifest)
 
   @doc """
+  An action the manifest publishes, with the client names `ash_rpc` gave it.
+
+  Raises when the manifest does not hold it. The code generators walk the
+  configured domains, so that means the manifest was built from other ones.
+  """
+  @spec action!(module(), module(), atom()) :: Ash.Info.Manifest.Action.t()
+  def action!(manifest_module \\ manifest_module(), resource, action_name) do
+    lookup = manifest_module |> manifest() |> AshRpc.Manifest.action_lookup()
+
+    Map.get(lookup, {resource, action_name}) ||
+      raise ArgumentError, """
+      The manifest #{inspect(manifest_module)} does not hold the action \
+      #{inspect(action_name)} of #{inspect(resource)}.
+
+      Build it from the domains you generate code for: its `otp_app` must be the \
+      app whose `ash_domains` publish this resource.
+      """
+  end
+
+  @doc """
   Every embedded resource in the manifest's `types`, sorted by module.
 
   Both code generators declare one class per module in this list. Ash's

@@ -41,8 +41,7 @@ defmodule AshKotlinMultiplatform.Codegen.FilterTypes do
   ```
   """
 
-  alias AshRpc.FieldFormatter
-  alias AshKotlinMultiplatform.Codegen.TypeMapper
+  alias AshKotlinMultiplatform.Codegen.{ClientNames, TypeMapper}
 
   @doc """
   Generates filter types for multiple resources.
@@ -279,7 +278,7 @@ defmodule AshKotlinMultiplatform.Codegen.FilterTypes do
 
   defp generate_attribute_filter(attribute, resource) do
     filter_type = get_filter_type_for_attribute(attribute)
-    formatted_name = format_field_for_client(attribute.name, resource)
+    formatted_name = ClientNames.field(resource, attribute.name)
 
     "val #{formatted_name}: #{filter_type}? = null"
   end
@@ -293,7 +292,7 @@ defmodule AshKotlinMultiplatform.Codegen.FilterTypes do
   end
 
   defp generate_aggregate_filter(%{kind: :count, name: name}, resource) do
-    formatted_name = format_field_for_client(name, resource)
+    formatted_name = ClientNames.field(resource, name)
     "val #{formatted_name}: IntFilter? = null"
   end
 
@@ -309,7 +308,7 @@ defmodule AshKotlinMultiplatform.Codegen.FilterTypes do
 
     if field do
       filter_type = get_filter_type_for_attribute(field)
-      formatted_name = format_field_for_client(aggregate.name, resource)
+      formatted_name = ClientNames.field(resource, aggregate.name)
       "val #{formatted_name}: #{filter_type}? = null"
     else
       ""
@@ -319,7 +318,7 @@ defmodule AshKotlinMultiplatform.Codegen.FilterTypes do
   defp generate_relationship_filters(resource) do
     resource
     |> Ash.Resource.Info.public_relationships()
-    |> Enum.map(&generate_relationship_filter/1)
+    |> Enum.map(&generate_relationship_filter(&1, resource))
   end
 
   defp generate_relationship_filters(resource, allowed_resources) do
@@ -328,10 +327,10 @@ defmodule AshKotlinMultiplatform.Codegen.FilterTypes do
     |> Enum.filter(fn rel ->
       Enum.member?(allowed_resources, rel.destination)
     end)
-    |> Enum.map(&generate_relationship_filter/1)
+    |> Enum.map(&generate_relationship_filter(&1, resource))
   end
 
-  defp generate_relationship_filter(relationship) do
+  defp generate_relationship_filter(relationship, resource) do
     related_resource = relationship.destination
 
     related_resource_name =
@@ -339,7 +338,7 @@ defmodule AshKotlinMultiplatform.Codegen.FilterTypes do
 
     filter_type_name = "#{related_resource_name}FilterInput"
 
-    formatted_name = format_field(relationship.name)
+    formatted_name = ClientNames.field(resource, relationship.name)
     "val #{formatted_name}: #{filter_type_name}? = null"
   end
 
@@ -386,32 +385,5 @@ defmodule AshKotlinMultiplatform.Codegen.FilterTypes do
         # Default to string filter for unknown types
         "StringFilter"
     end
-  end
-
-  defp format_field(field_name) do
-    field_name
-    |> to_string()
-    |> AshRpc.Case.snake_to_camel_case()
-  end
-
-  defp format_field_for_client(field_name, resource) do
-    formatter = AshKotlinMultiplatform.Rpc.output_field_formatter()
-
-    case get_kotlin_field_name(resource, field_name) do
-      nil -> FieldFormatter.format_field_name(field_name, formatter)
-      client_name -> to_string(client_name)
-    end
-  end
-
-  defp get_kotlin_field_name(resource, field_name) do
-    case AshKotlinMultiplatform.Resource.Info.kotlin_field_names(resource) do
-      field_names when is_list(field_names) ->
-        Keyword.get(field_names, field_name)
-
-      _ ->
-        nil
-    end
-  rescue
-    _ -> nil
   end
 end

@@ -10,7 +10,7 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.Helpers.ConfigBuilder do
   including tenant, primary key, input, pagination, filters, and metadata fields.
   """
 
-  alias AshKotlinMultiplatform.Codegen.TypeMapper
+  alias AshKotlinMultiplatform.Codegen.{ClientNames, DefaultFields, TypeMapper}
   alias AshKotlinMultiplatform.Rpc.Codegen.TypeGenerators.MetadataTypes
   alias AshRpc.Case
 
@@ -152,7 +152,8 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.Helpers.ConfigBuilder do
     # Add fields selection field for non-destroy actions
     fields =
       if action.type != :destroy do
-        fields ++ [{:fields, "List<Any>", true, "emptyList()"}]
+        default = resource |> DefaultFields.for_action(action.name) |> DefaultFields.to_kotlin()
+        fields ++ [{:fields, "List<Any>", true, default}]
       else
         fields
       end
@@ -221,10 +222,8 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.Helpers.ConfigBuilder do
   # fields and rejects anything else, so a client that has to assemble the map by
   # hand learns at runtime what the compiler could have told it.
   #
-  # @SerialName carries the resource's own field name, matching
-  # InputTypes.generate_input_type/2 — `Runner` snake-cases every incoming key,
-  # so both spellings arrive, and emitting one keeps the two request payloads
-  # spelled the same way on the wire.
+  # Each field goes out under its client name, the same one the record comes
+  # back with.
   defp build_get_by_type(_resource, [], _pascal_name), do: ""
 
   defp build_get_by_type(resource, get_by, pascal_name) do
@@ -232,13 +231,11 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.Helpers.ConfigBuilder do
       Enum.map_join(get_by, ",\n", fn field_name ->
         attribute = Ash.Resource.Info.attribute(resource, field_name)
         kotlin_type = TypeMapper.get_kotlin_type_for_type(attribute.type, attribute.constraints)
-        camel_name = Case.snake_to_camel_case(field_name)
-        serial_name = Atom.to_string(field_name)
 
-        annotation =
-          if serial_name == camel_name, do: "", else: "    @SerialName(\"#{serial_name}\")\n"
+        {annotation, property} =
+          resource |> ClientNames.field(field_name) |> ClientNames.property()
 
-        "#{annotation}    val #{camel_name}: #{kotlin_type}"
+        "    #{annotation}val #{property}: #{kotlin_type}"
       end)
 
     """

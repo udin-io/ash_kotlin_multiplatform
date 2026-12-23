@@ -66,6 +66,7 @@ defmodule AshKotlinMultiplatform.Rpc.MappingSourceTest do
       assert input_names(Test.Author, :sign_up) == %{
                "anonymous" => :anonymous?,
                "penName" => :pen_name,
+               "contactLine2" => :contact_line_2,
                "name" => :name,
                "email" => :email
              }

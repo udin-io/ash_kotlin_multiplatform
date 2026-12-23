@@ -127,8 +127,16 @@ defmodule AshKotlinMultiplatform.Test.Author do
       end
 
       argument :pen_name, :string
+      argument :contact_line_2, :string
 
       change fn changeset, _context ->
+        changeset =
+          Ash.Changeset.force_change_attribute(
+            changeset,
+            :address_line_1,
+            Ash.Changeset.get_argument(changeset, :contact_line_2)
+          )
+
         if Ash.Changeset.get_argument(changeset, :anonymous?) do
           Ash.Changeset.force_change_attribute(changeset, :name, "Anonymous")
         else

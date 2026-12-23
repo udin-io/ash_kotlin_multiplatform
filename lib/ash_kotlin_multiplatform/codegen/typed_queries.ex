@@ -48,7 +48,7 @@ defmodule AshKotlinMultiplatform.Codegen.TypedQueries do
   ```
   """
 
-  alias AshKotlinMultiplatform.Codegen.TypeMapper
+  alias AshKotlinMultiplatform.Codegen.{ClientNames, TypeMapper}
   alias AshRpc.FieldFormatter
 
   @doc """
@@ -429,30 +429,12 @@ defmodule AshKotlinMultiplatform.Codegen.TypedQueries do
     end
   end
 
-  defp format_field_for_client(field_name, resource) do
-    formatter = AshKotlinMultiplatform.Rpc.output_field_formatter()
+  # A name that did not resolve stays a string and names no field we know.
+  defp format_field_for_client(name, resource) when is_atom(name) and not is_nil(resource),
+    do: ClientNames.field(resource, name)
 
-    if resource do
-      case get_kotlin_field_name(resource, field_name) do
-        nil -> FieldFormatter.format_field_name(field_name, formatter)
-        client_name -> to_string(client_name)
-      end
-    else
-      FieldFormatter.format_field_name(field_name, formatter)
-    end
-  end
-
-  defp get_kotlin_field_name(resource, field_name) do
-    case AshKotlinMultiplatform.Resource.Info.kotlin_field_names(resource) do
-      field_names when is_list(field_names) ->
-        Keyword.get(field_names, field_name)
-
-      _ ->
-        nil
-    end
-  rescue
-    _ -> nil
-  end
+  defp format_field_for_client(name, _resource),
+    do: FieldFormatter.format_field_name(name, AshKotlinMultiplatform.output_field_formatter())
 
   defp atom_to_camel_case(atom) do
     atom

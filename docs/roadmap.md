@@ -60,12 +60,13 @@ afterwards.
 | 2026-09-28 | Error response keys follow `output_field_formatter`, matching `data`'s keys, at every depth in `vars` and `details`; `AshRpcError` gets `@SerialName` on `shortMessage`/`errorId` under `:snake_case`. Slice 2 of #121 (#57) |
 | 2026-09-29 | `mix ash_kotlin_multiplatform.codegen --check`/`--dry-run`, and `AshKotlinMultiplatform.Rpc.codegen/1` so `mix ash.codegen` reaches this extension. Slice 1 of #129 (#26) |
 | 2026-12-23 | 0.3.0, the last version on `ash_introspection`: Ash 3.42.1, Elixir 1.17 and `ash_introspection` 0.7.0 (#150) |
+| 2026-12-23 | The generated Kotlin sends exact client names and asks for the public fields by default; unions and tuples decode (#151) |
 
 ## In progress
 
 | Issue | What | State |
 | ----- | ---- | ----- |
-| #144 | Answer requests through `ash_rpc` and retire `ash_introspection`: exact names (#151), the server (#152), a channel function per action and 0.4.0 (#153) | 0.3.0 is ready to publish |
+| #144 | Answer requests through `ash_rpc` and retire `ash_introspection`: the server (#152), a channel function per action and 0.4.0 (#153) | The generated client sends exact names (#151) |
 | #27 | Delete dead code and the DSL options that do nothing | `Codegen.TypeDiscovery` deleted; `Rpc.Hooks` and the other items in the issue remain |
 
 ## Next

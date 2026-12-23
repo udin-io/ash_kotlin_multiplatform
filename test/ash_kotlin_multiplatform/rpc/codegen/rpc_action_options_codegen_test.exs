@@ -41,6 +41,14 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.RpcActionOptionsCodegenTest do
       assert kotlin =~ "val getBy: FetchAuthorGetBy"
     end
 
+    test "sends each field under its client name" do
+      kotlin = config(Book, :read, %{get_by: [:author_id]}, :fetch_book_by_author)
+
+      assert kotlin =~ "    val authorId: String"
+      refute kotlin =~ "author_id"
+      refute config(Author, :read, %{get_by: [:address_line_1]}, :x) =~ "address_line_1"
+    end
+
     test "sends the lookup under getBy" do
       assert payload(Author, :read, %{get_by: [:id]}, :fetch_author) =~
                ~s|put("getBy", ashRpcJson.encodeToJsonElement(config.getBy))|
@@ -98,6 +106,21 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.RpcActionOptionsCodegenTest do
 
       assert unsorted =~ "config.filter"
       refute unsorted =~ "config.sort"
+    end
+  end
+
+  describe "fields" do
+    test "default to the record's public fields, with a selection inside each nested one" do
+      assert config(Author, :read, %{}, :list_authors) =~
+               ~s|val fields: List<Any> = listOf("id", "name", "email", "addressLine1")|
+
+      assert config(Book, :create, %{}, :create_book) =~
+               ~s|mapOf("meta" to listOf("isbn", "format", mapOf("edition" to listOf("number"))))|
+    end
+
+    test "default to nothing for an action with nothing to pick" do
+      assert config(Book, :raw_stats, %{}, :raw_book_stats) =~
+               "val fields: List<Any> = emptyList()"
     end
   end
 

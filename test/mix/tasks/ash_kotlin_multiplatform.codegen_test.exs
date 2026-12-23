@@ -151,18 +151,13 @@ defmodule Mix.Tasks.AshKotlinMultiplatform.CodegenTest do
   test "11: --check on a clash exits non-zero, prints both sources, writes nothing", %{
     output_file: output_file
   } do
-    previous = Application.get_env(:ash_kotlin_multiplatform, :ash_domains)
+    alias AshKotlinMultiplatform.Test.IdentifierCollisions.{ClashDomain, ClashManifest}
 
-    Application.put_env(:ash_kotlin_multiplatform, :ash_domains, [
-      AshKotlinMultiplatform.Test.IdentifierCollisions.ClashDomain
-    ])
-
-    on_exit(fn ->
-      case previous do
-        nil -> Application.delete_env(:ash_kotlin_multiplatform, :ash_domains)
-        value -> Application.put_env(:ash_kotlin_multiplatform, :ash_domains, value)
-      end
-    end)
+    for {key, value} <- [ash_domains: [ClashDomain], manifest: ClashManifest] do
+      previous = Application.fetch_env!(:ash_kotlin_multiplatform, key)
+      Application.put_env(:ash_kotlin_multiplatform, key, value)
+      on_exit(fn -> Application.put_env(:ash_kotlin_multiplatform, key, previous) end)
+    end
 
     caught =
       catch_exit(Codegen.run(["--output", output_file, "--check"]))

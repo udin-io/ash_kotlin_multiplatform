@@ -44,8 +44,9 @@ defmodule AshKotlinMultiplatform.Rpc.ArgumentNamesTest do
       refute input_class() =~ "anonymous?"
     end
 
-    test "an unmapped argument keeps its raw name on the wire" do
-      assert input_class() =~ ~s|@SerialName("pen_name")\n    val penName: String? = null|
+    test "an unmapped argument goes out under its client name" do
+      assert input_class() =~ "    val penName: String? = null"
+      refute input_class() =~ "@SerialName"
     end
   end
 
@@ -70,6 +71,23 @@ defmodule AshKotlinMultiplatform.Rpc.ArgumentNamesTest do
 
       assert %{"success" => true, "data" => %{"name" => "Ursula Le Guin"}} =
                sign_up(%{"anonymous?" => true, "anonymous" => false})
+    end
+
+    test "takes an unmapped argument under its client name" do
+      assert %{"success" => true} = sign_up(%{"anonymous" => false, "penName" => "Tiptree"})
+    end
+
+    # `contactLine2` does not turn back into `contact_line_2` by its letters, so
+    # the server has to look it up.
+    test "takes an argument that ends in a number under its client name" do
+      result =
+        Runner.run_action(:ash_kotlin_multiplatform, %{
+          "action" => "sign_up_author",
+          "input" => %{"name" => "A", "anonymous" => false, "contactLine2" => "Flat 4"},
+          "fields" => ["addressLine1"]
+        })
+
+      assert %{"success" => true, "data" => %{"addressLine1" => "Flat 4"}} = result
     end
 
     test "takes an unmapped argument under its raw name" do

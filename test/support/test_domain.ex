@@ -67,6 +67,12 @@ defmodule AshKotlinMultiplatform.Test.Domain do
       rpc_action :list_books, :read
       rpc_action :create_book, :create
 
+      # A lookup by a field of two words, which its client name spells
+      # differently.
+      rpc_action :fetch_book_by_author, :read do
+        get_by [:author_id]
+      end
+
       # A generic action whose argument and return are embedded resources, both
       # reachable only through the action (#84).
       rpc_action :summarize_book, :summarize
