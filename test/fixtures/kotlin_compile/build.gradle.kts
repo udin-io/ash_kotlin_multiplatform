@@ -49,6 +49,7 @@ subprojects {
         "implementation"("io.ktor:ktor-client-content-negotiation:$ktorVersion")
         "implementation"("io.ktor:ktor-serialization-kotlinx-json:$ktorVersion")
         "implementation"("io.ktor:ktor-client-websockets:$ktorVersion")
+        "implementation"("io.ktor:ktor-client-cio:$ktorVersion")
     }
 
     extensions.configure<org.jetbrains.kotlin.gradle.dsl.KotlinJvmProjectExtension> {
@@ -60,6 +61,9 @@ subprojects {
         // and it must compile under both :datetime_library settings, which is why
         // it asserts on toString() rather than on a concrete date class.
         sourceSets["main"].kotlin.srcDir(rootProject.file("roundtrip"))
+
+        // The live checks: the generated functions against a running server.
+        sourceSets["main"].kotlin.srcDir(rootProject.file("live"))
     }
 
     // `gradle run` decodes; `gradle compileKotlin` only compiles. Six of this
@@ -71,10 +75,19 @@ subprojects {
         mainClass.set("RoundtripKt")
     }
 
-    tasks.withType<JavaExec>().configureEach {
+    tasks.named<JavaExec>("run") {
         systemProperty(
             "ashRpcResponses",
             rootProject.file("roundtrip/responses.json").absolutePath
         )
+    }
+
+    // Started by `mix ash_kotlin_multiplatform.live_roundtrip`, which serves the
+    // URL it passes here.
+    val liveClasspath = the<SourceSetContainer>()["main"].runtimeClasspath
+    tasks.register<JavaExec>("live") {
+        mainClass.set("LiveKt")
+        classpath = liveClasspath
+        providers.gradleProperty("ashRpcUrl").orNull?.let { systemProperty("ashRpcUrl", it) }
     }
 }
