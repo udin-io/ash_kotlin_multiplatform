@@ -31,21 +31,18 @@ readers trust it.
 Assertions like `assert result =~ "class Push("` pass on Kotlin that does
 not compile. Five defects proved it (#20, #23, #24, #30, #33). Compiling is
 not enough either: #24, #51 and #54 all compiled and then threw or read
-`null` at decode time. Any change to a generator must go through both halves
-of the gate:
+`null` at decode time. Any change to a generator, or to what the server
+accepts, goes through all three steps of the gate:
 
 ```sh
-MIX_ENV=test mix ash_kotlin_multiplatform.gen_kotlin_fixture
-MIX_ENV=test mix ash_kotlin_multiplatform.gen_roundtrip_fixture
-cd test/fixtures/kotlin_compile
-gradle compileKotlin --console=plain
-gradle run --console=plain
+mise exec gradle@9.7.0 java@temurin-21 -- bin/ci kotlin
 ```
 
-`MIX_ENV=test` is load-bearing — it is what puts the test domain into
+`bin/ci` holds the commands CI runs; `bin/ci elixir` is the other half. It sets
+`MIX_ENV=test`, which is load-bearing: that is what puts the test domain into
 `:ash_domains` (`config/config.exs`), so it is what gives the generator any
 resources to emit at all. The gate needs JDK 21 and Gradle 9.7; there is no
-committed wrapper.
+committed wrapper, and neither is on the global mise path (#38).
 
 `gradle run` decodes real `Rpc.Runner` responses with the generated classes.
 Its harness is `test/fixtures/kotlin_compile/roundtrip/Roundtrip.kt`,
@@ -54,22 +51,33 @@ subprojects from that one source — so every check has to compile under
 `java.time` and `kotlinx-datetime` alike. Assert on `toString()`, never on a
 concrete date class.
 
+`mix ash_kotlin_multiplatform.live_roundtrip` serves `Test.LiveServer` on a free
+loopback port and runs `live/Live.kt` against it. It is the only step that checks
+what the client SENDS: a request key the server ignores decodes fine from a saved
+response.
+
 ## Project-specific lessons
+
+### `ash_rpc` serves whatever the manifest holds
+
+It never looks at `public?`. An `include_private_*?` option in `BuildManifest`
+hands the private fields to every client. It did once: the first run of #152 let a
+client select the private `Book.editor`, and a comparison of 58 requests between
+the old runner and the new one had missed it, because none of them named a private
+relationship. When a check moves from our code to a library, list what the old
+code refused and send each of those.
+
+### Read an `ash_rpc` name from the manifest, never by converting it
+
+A client name does not convert back: `sha256Sum` is `sha256_sum`, and a formatter
+gives `sha256sum`. `Codegen.ClientNames` holds every lookup, the top-level request
+keys included, and `output_field_formatter` changes those too (#151, #152).
 
 ### The gate is blocking and green — keep it that way
 
-Since #52 the `kotlin-compile-gate` job has no `continue-on-error`, and both
-`gradle compileKotlin` and `gradle run` exit 0 on `main` with no warnings.
-Any warning or error is yours. Run both before pushing a generator change;
-the CI job will not merge without them.
-
-### Gradle and Java are not on the global mise path
-
-`kotlin-compile-gate` steps (`gradle compileKotlin`, `gradle run` in
-`test/fixtures/kotlin_compile`) fail with "command not found" under a bare
-`mise exec --` because gradle and java aren't installed there globally.
-Prefix every such command with
-`mise exec gradle@9.7.0 java@temurin-21 --` (#38).
+Since #52 the `kotlin-compile-gate` job has no `continue-on-error`, and it exits 0
+on `main` with no warnings. Any warning or error is yours. Run `bin/ci kotlin`
+before pushing a generator change; the CI job will not merge without it.
 
 ### `.formatter.exs` needs `locals_without_parens` for this library's DSL
 
@@ -130,32 +138,24 @@ measured and refused.
 
 ### A return type names what the REQUEST produces, not what the action suggests
 
-Three of the shapes `Rpc.Runner` sends are decided by the request rather than
-by the action, so a generated signature that names one of them is wrong half
-the time:
+Two of the shapes the server sends are decided by the request rather than by the
+action, or differ from what the action's name suggests:
 
 * A read sends a bare JSON array when the request carried no `page` and a
   page object when it did. Ash 3 defaults **every** read to
   `offset? true, keyset? true`, so this is nearly every read.
-* A mutation that exposes metadata sends `%{data:, metadata:}` — but only
-  while some metadata survives the client's `metadataFields` narrowing, and
-  the bare record otherwise.
-* A destroy sends the destroyed record, not a boolean:
-  `AshIntrospection.Rpc.Pipeline.execute_destroy_action/3` passes
-  `return_records?: true`.
+* A destroy sends the destroyed record, not a boolean.
 
 A generic action is the opposite case: its return type names what the action
 returns, not the resource that owns it. `Book.summarize` returns `Summary`,
 so `summarizeBook` returns `RpcResult<Summary>`, never `RpcResult<Book>`
-(#87). `Resource.Info.returned_resource/1` names that resource for codegen
-and for `Rpc.Runner`'s no-`fields` default alike (#88), and codegen names
-only a class in `emitted`, the `Manifest.published_resources/1` list
-`Rpc.Codegen` threads into `FunctionCore`. Do not route it back through ash_introspection's
-`action_returns_field_selectable_type?/1`: that answers
-`:not_field_selectable_type` for every embedded return.
+(#87). `Resource.Info.returned_resource/1` names that resource for the return
+type and for the config's default `fields` alike (#88), and codegen names only a
+class in `emitted`, the `Manifest.published_resources/1` list `Rpc.Codegen`
+threads into `FunctionCore`.
 
-`AshPage<T>` and `AshMetadata<T, M>` each carry a hand-written `KSerializer`
-that reads both of their shapes (#22). Before adding a branch to
+`AshPage<T>` carries a hand-written `KSerializer` that reads both of its shapes
+(#22). Before adding a branch to
 `FunctionCore.determine_return_type/1`, run the action through `Runner` and
 look at what comes back — `mix run` against the test domain takes a minute
 and the guess takes a release.
@@ -192,16 +192,9 @@ that list is `JsonElement`.
 
 ### A new type needs the server half checked too
 
-`Rpc.Runner.execute_action/7` formats a response with
-`Rpc.Pipeline.format_data/2`, which formats values by Ash type: a `:vector`
-becomes a list of numbers (#71, since `b90fe55`). Before that the runner
-renamed keys only, and a vector reached the encoder as a packed binary and
-raised `Jason.EncodeError`.
-
-A new type still needs both halves checked. A Kotlin type that reads the wire
-format proves nothing about whether this library can produce that wire
-format; run the action through `Runner` and encode the result before
-believing it.
+A Kotlin type that reads the wire format proves nothing about whether the server
+produces that wire format. Run the action through `Rpc.Runner` and encode the
+result before believing it.
 
 ### Embedded classes come from the manifest; a missing one is a manifest bug
 
@@ -225,8 +218,9 @@ before the fix and 6 of 6 kept after.
 `setup`/`on_exit` pair does not contain it: every other test running at that
 instant reads the new value. The keys that matter here are `:manifest`,
 `:ash_domains`, `:datetime_library`, `:output_field_formatter` and
-`:untyped_map_type` — `Rpc.Pipeline.request_config/0` and the generators read
-them on every call.
+`:untyped_map_type`, which the runner and the generators read on every call. A
+test that needs another casing calls `Test.Requests.serve_with_formatter/1`,
+because the manifest fixes the formatter when it compiles.
 
 Igniter counts as writing env. `Igniter.compose_task/3` and `apply_igniter!/1`
 apply the test project's `config/config.exs` with `Application.put_all_env/1`

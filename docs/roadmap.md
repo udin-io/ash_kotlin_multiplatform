@@ -61,13 +61,14 @@ afterwards.
 | 2026-09-29 | `mix ash_kotlin_multiplatform.codegen --check`/`--dry-run`, and `AshKotlinMultiplatform.Rpc.codegen/1` so `mix ash.codegen` reaches this extension. Slice 1 of #129 (#26) |
 | 2026-12-23 | 0.3.0, the last version on `ash_introspection`: Ash 3.42.1, Elixir 1.17 and `ash_introspection` 0.7.0 (#150) |
 | 2026-12-23 | The generated Kotlin sends exact client names and asks for the public fields by default; unions and tuples decode (#151) |
+| 2026-12-24 | `ash_rpc` answers every request, and `ash_introspection` is gone. A live gate runs the generated Kotlin against a real server, and `bin/ci` holds the commands CI runs. Closes #76 and #128 (#152) |
 
 ## In progress
 
 | Issue | What | State |
 | ----- | ---- | ----- |
-| #144 | Answer requests through `ash_rpc` and retire `ash_introspection`: the server (#152), a channel function per action and 0.4.0 (#153) | The generated client sends exact names (#151) |
-| #27 | Delete dead code and the DSL options that do nothing | `Codegen.TypeDiscovery` deleted; `Rpc.Hooks` and the other items in the issue remain |
+| #144 | A channel function per action, and release 0.4.0 (#153) | `ash_rpc` answers every request (#152) |
+| #27 | Delete dead code and the DSL options that do nothing | `Codegen.TypeDiscovery`, `Rpc.Hooks` and the hook settings deleted; the other items in the issue remain |
 
 ## Next
 
@@ -76,7 +77,7 @@ Ordered by what unblocks the most.
 | Issue | What | Why now |
 | ----- | ---- | ------- |
 | #65, #53 | Typed `filter` and `page` in the request config | The response is typed now; the request still takes untyped maps, so `FilterTypes` is dead code |
-| #48, #53 | The runner mangles unconstrained map keys on the way IN; FilterTypes emits unpublished resources | #71 fixed the output half: an untyped map's keys now survive as written, but `Runner` parses `input` before it knows a field's type, so a key sent as `createdBy` is still stored as `created_by` |
+| #48, #53 | FilterTypes emits unpublished resources | A key inside an untyped map now arrives as the app sent it (#152), which settles the other half of #48 |
 | #35 | The channel client is static and cannot send most params | Blocks any per-action channel work |
 | #31 | Decide the fate of the half-built Swift generator | It is generated and never compiled |
 

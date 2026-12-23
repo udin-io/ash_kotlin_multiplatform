@@ -19,19 +19,19 @@ writes a client for them: one `AshRpc.kt` file of Kotlin, and a parallel
 Swift generator. The generated client carries the resource data classes, a
 per-action input type, an HTTP RPC function per action returning
 `RpcResult<T>` typed on what that action sends back, and a Phoenix Channel
-client. The library also ships the server half — a Phoenix
-controller and an action runner — so the same Ash domain answers the
-requests the generated client makes. It is alpha software; the API changes
+client. The library also ships the server half, a Phoenix controller and a
+runner over `ash_rpc`, so the same Ash domain answers the requests the generated
+client makes. It is alpha software; the API changes
 between versions.
 
 ## The pages
 
 | Page | Answers | Status |
 | ---- | ------- | ------ |
-| [architecture.md](architecture.md) | How a resource becomes Kotlin and Swift, and what runs at request time | Current as of #73 |
-| [decisions.md](decisions.md) | The choices that still shape the code, and what each cost | Current as of #73 |
-| [risks.md](risks.md) | What could go wrong, what we watch, what we would do | Current as of #73 |
-| [roadmap.md](roadmap.md) | What shipped, what is in flight, what is next, what was refused | Current as of #73 |
+| [architecture.md](architecture.md) | How a resource becomes Kotlin and Swift, and what runs at request time | Current as of #152 |
+| [decisions.md](decisions.md) | The choices that still shape the code, and what each cost | Current as of #152 |
+| [risks.md](risks.md) | What could go wrong, what we watch, what we would do | Current as of #152 |
+| [roadmap.md](roadmap.md) | What shipped, what is in flight, what is next, what was refused | Current as of #152 |
 
 ## Keeping it current
 

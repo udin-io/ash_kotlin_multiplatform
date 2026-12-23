@@ -7,19 +7,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+**Generate the Kotlin again, and ship the server and the app together.** An app
+built with an older version cannot talk to this server: the server matches every
+name exactly, and answers in a different shape.
+
 ### Changed
 
-- **Breaking: the floor moves to Elixir 1.18, and `ash_rpc` 0.3 is a new
-  dependency (#151).** Code generation runs on it. Requests still go through
-  `ash_introspection`.
-- **Breaking: the generated Kotlin sends every input and `getBy` field under
-  its client name (#151).** `startsOn` goes out, never `starts_on`, and an
-  `argument_names` or `field_names` override is still used as written. The
-  server takes both spellings, so an app built before this keeps working. It now
-  looks a name up instead of converting it, so `sha256Sum` finds `sha256_sum`.
-- **Breaking: a config's `fields` starts as the public attributes of what the
-  action returns, not an empty list (#151).** Each embedded resource, struct, typed map and union in it
-  gets its own selection. Pass your own list to ask for less.
+- **Breaking: `ash_rpc` 0.3 answers every request, and `ash_introspection` is no
+  longer a dependency (#152).** The app needs Elixir 1.18. Your controller, its
+  overrides and `Rpc.Runner.run_action/3` keep their names. Policies, field
+  policies and the tenant work as before, and the server still ignores a tenant
+  the client sends.
+- **Breaking: the client and the server use one spelling for each name (#151,
+  #152).** The generated Kotlin sends every input, filter and `getBy` field under
+  its client name: `startsOn`, never `starts_on`. The server refuses any other
+  spelling, the old Elixir name included.
+- **Breaking: every request names its `fields` (#151, #152).** A config's
+  `fields` starts as the public attributes of what the action returns, and each
+  embedded resource, struct, typed map and union in it gets its own selection.
+  Pass your own list to ask for less. The server refuses a read
+  without `fields`, and answers a write without them with an empty `data`. It used
+  to choose the fields itself.
+- **Breaking: a write's metadata arrives beside `data` (#152).** `createNote`
+  returns `RpcResult<Note>`, not `RpcResult<AshMetadata<Note, ...>>`. Read the
+  metadata with `result.metadataAs<CreateNoteMetadata>()`. Its keys are client
+  names now. A `metadataFields` entry the action does not expose is an error.
+- **Breaking: error types and words change (#152).** An unknown input is
+  `unknown_input`, and an unknown field, filter or sort is `unknown_field`.
+  A raise is `internal_error` with an `errorId`, and a missing tenant is
+  `tenant_required`. `message` holds places such as `%{field}`, and the generated
+  `AshRpcError.message` fills them in from `vars`. `AshRpcError.field` is gone;
+  read `fields`.
+- **Breaking: a union is sent as an object that names its member (#152).**
+  `{"note": {"body": "Hi"}}`, in an input as in a response. The generated union
+  class writes it.
+- **Breaking: a validation answers `success`, with no `valid` key (#152).** The
+  generated `ValidationResult` reads it. Every action can be validated now, not
+  only a create or an update. A validation checks the input, not who may run the
+  action.
 - **Breaking: a tuple attribute is a `Map<String, JsonElement>` (#151).** The
   server sends `{"x": 1, "y": 2}`, and the `List<JsonElement>` we generated
   could not decode it.
@@ -30,15 +55,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `extensions: [AshKotlinMultiplatform.Resource]`. Each message names what is
   wrong.
 - `output_field_formatter` is fixed when the app compiles (#151). Set it in
-  `config.exs`, not in `runtime.exs`.
+  `config.exs`, not in `runtime.exs`. It names requests as well as responses.
+- A mistake in the request itself (an unknown field, input or action, or a missing
+  `fields`) no longer passes through `error_handler` or a resource's
+  `handle_rpc_error/2` (#152). An unknown filter or sort still does. An exception
+  that escapes the action does not, so `show_raised_errors?` does not change its
+  answer.
+- A sort through a relationship (`"author.name"`) is refused, and so is a filter
+  through a relationship to a resource no `kotlin_rpc` block names (#152). An
+  `identity` sent to a read is ignored; it was refused before.
+- A type that only a private relationship reaches gets no generated class
+  (#152). No request could return it.
 
 ### Removed
 
-- `AshKotlinMultiplatform.Resource.Info.client_argument_name/3` (#151). The
-  manifest holds the name.
+- The `input_field_formatter` setting (#152). `output_field_formatter` names both
+  directions.
+- The `rpc_action_before_request_hook` and `rpc_action_after_request_hook`
+  settings, with the Kotlin types they generated (#152, part of #27). Nothing
+  called them.
+- The `field_names_callback` setting (#152). A type's own names come from
+  `interop_field_names/0`.
+- `AshKotlinMultiplatform.Rpc.Pipeline`, `Rpc.KeyNames`, `Rpc.RequestError` and
+  `Rpc.Hooks` (#152). They were internal.
+- `AshKotlinMultiplatform.Resource.Info.client_argument_name/3` (#151),
+  `original_argument_name/3`, `get_original_field_name/2` and
+  `kotlin_field_names/1` (#152). The manifest holds each name.
+- The generated `AshMetadata` class (#152).
 
 ### Fixed
 
+- A key in a free-form map is stored as the app sent it: `createdBy` stays
+  `createdBy` (#76). It was stored as `created_by`.
+- A `getBy` read works when `output_field_formatter` is `:snake_case` or
+  `:pascal_case` (#152). The client sent `getBy` whatever the setting said.
 - A generated union class decodes what the server sends, `{"note": {...}}`, and
   sends the same shape back (#151). It looked for a `type` key before and threw.
 - The generated filter type of a renamed relationship uses the new name (#151).

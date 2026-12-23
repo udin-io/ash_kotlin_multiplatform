@@ -109,9 +109,10 @@ defmodule MyApp.Todo do
 
   attributes do
     uuid_primary_key :id
-    attribute :title, :string, allow_nil?: false
-    attribute :is_done, :boolean, default: false
-    attribute :created_at, :utc_datetime_usec
+    # The client sees public fields only.
+    attribute :title, :string, allow_nil?: false, public?: true
+    attribute :is_done, :boolean, default: false, public?: true
+    attribute :created_at, :utc_datetime_usec, public?: true
   end
 
   actions do
@@ -178,7 +179,8 @@ end
 
 The controller automatically:
 - Discovers RPC actions from your `kotlin_rpc` configuration
-- Handles authentication via `conn.assigns[:current_user]`
+- Refuses a request with a 401 when `conn.assigns[:current_user]` is empty
+- Runs the action as that user, in `conn.assigns[:tenant]`, with your policies
 - Executes actions with proper field formatting
 - Returns type-safe JSON responses
 
@@ -195,6 +197,17 @@ defmodule MyAppWeb.RpcController do
 
   # Override actor extraction if needed
   def get_actor(conn), do: conn.assigns[:current_user]
+end
+```
+
+**The tenant comes from your server, never from the request.** The controller
+ignores the `tenant` a client sends. If your users pick a tenant, read it in
+`get_tenant/1` and check that the user belongs there:
+
+```elixir
+def get_tenant(conn) do
+  org = conn.params["tenant"]
+  if org in conn.assigns.current_user.org_ids, do: org
 end
 ```
 
@@ -264,7 +277,10 @@ data class CreateTodoConfig(
 data class RpcResult<T>(
     val success: Boolean,
     val data: T? = null,
-    val errors: List<AshRpcError>? = null
+    val errors: List<AshRpcError>? = null,
+    // What a create, update or destroy says about itself. Read it with
+    // result.metadataAs<CreateTodoMetadata>().
+    val metadata: JsonElement? = null
 )
 
 // Functional API. The return type names what this action sends back, so
@@ -392,8 +408,7 @@ config :ash_kotlin_multiplatform,
 | `run_endpoint` | `"/rpc/run"` | RPC execution endpoint |
 | `validate_endpoint` | `"/rpc/validate"` | Validation endpoint |
 | `type_mapping_overrides` | `[]` | Custom Ash to Kotlin type mappings |
-| `input_field_formatter` | `:camel_case` | Input field name format |
-| `output_field_formatter` | `:camel_case` | Output field name format |
+| `output_field_formatter` | `:camel_case` | Name format in requests and responses. Fixed when the app compiles |
 
 ## DSL Reference
 
@@ -423,7 +438,8 @@ kotlin_rpc do
     # Map RPC actions to Ash actions
     rpc_action :rpc_name, :ash_action_name
 
-    # Expose metadata fields
+    # Expose metadata fields. A read merges into each record the ones the client
+    # names in `metadataFields`; a write sends them beside `data`.
     rpc_action :list_items, :read do
       show_metadata [:total_count]
     end
@@ -472,8 +488,8 @@ kotlin_rpc do
   # server log carries the original error under the same id.
   error_handler {MyApp.RpcErrors, :handle_error, []}
 
-  # Development only. Words every error by its exception message: a raise's
-  # text, and Ash's full policy breakdown with the actor when
+  # Development only. Words every error an action returns by its exception
+  # message, and a refusal by Ash's full policy breakdown with the actor when
   # `config :ash, :policies, show_policy_breakdowns?: true` is set too.
   # `type` becomes the exception's module name.
   show_raised_errors? false
@@ -483,30 +499,37 @@ end
 ### Errors
 
 A failed request answers `success: false` and a list of errors, never an HTTP
-500. Each error is worded by `ash_introspection`'s error protocol, the one the
-TypeScript client reads:
+500. `ash_rpc` words each error:
 
 ```json
 {"type": "invalid_attribute", "shortMessage": "Invalid attribute",
- "message": "length must be greater than or equal to 3",
- "vars": {"min": 3, "field": "title"}, "fields": ["title"], "field": "title",
- "path": []}
+ "message": "length must be greater than or equal to %{min}",
+ "vars": {"min": 3, "field": "title"}, "fields": ["title"], "path": []}
 ```
 
-An error the protocol does not recognise (a string or term an action returns,
-a raise, a throw, an exit) reaches the client as
-"Something went wrong", and its detail goes to the server log. A key the
-request misspells is named: `no_such_input` for an input, `no_such_field` for a
-filter or sort field. `errorId` joins
-the two when the client got `internal_error`. An error about the request
-itself (an unknown field, a getBy check) passes through the same handlers,
-except `action_not_found` and a missing `action`, which name no domain.
+`message` has places, and `vars` holds what goes in them. The generated
+`AshRpcError.message` fills them in, so an app shows it as it is.
+
+A name the client gets wrong is refused and repeated in `vars`: `unknown_input`
+for an input, `unknown_field` for a field, a filter or a sort. A private name
+gets the same answer as one that does not exist.
+
+An error `ash_rpc` has no words for (a string or term an action returns) reaches
+the client as "Something went wrong". An action that raises, throws or exits
+answers `internal_error` with an `errorId`. The detail goes to the server log,
+under the same id.
 
 When the action ran but its result cannot be sent, the client gets
 `result_unavailable`: "The action ran, but its result could not be sent", with
-an `errorId`. Do not retry a create on it blindly.
+an `errorId`. Do not retry a create on it blindly. An `internal_error` on a write
+does not promise that nothing was saved: a notifier or an `after_transaction` hook
+that raises does so after the commit.
 
-Handlers receive the runner's `:context`. Over HTTP, override `get_context/1`
+`error_handler`, and a `handle_rpc_error/2` function on the resource, see each
+error the action returns, an unknown filter or sort included. They do not see any
+other mistake in the request itself, or an exception that escapes the action.
+
+They receive the runner's `:context`. Over HTTP, override `get_context/1`
 in your controller to fill it:
 
 ```elixir
@@ -600,19 +623,10 @@ config :ash_kotlin_multiplatform,
   ]
 ```
 
-### Lifecycle Hooks
-
-Add hooks for request processing:
-
-```elixir
-config :ash_kotlin_multiplatform,
-  rpc_action_before_request_hook: "authInterceptor",
-  rpc_action_after_request_hook: "responseLogger"
-```
-
 ## Related Packages
 
 - [ash](https://hex.pm/packages/ash) - The Ash Framework
+- [ash_rpc](https://hex.pm/packages/ash_rpc) - Answers the requests the generated client sends
 - [ash_phoenix](https://hex.pm/packages/ash_phoenix) - Phoenix integration for Ash
 - [ash_json_api](https://hex.pm/packages/ash_json_api) - JSON:API support for Ash
 

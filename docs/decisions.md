@@ -34,19 +34,6 @@ Cost: it is half a generator. It has two test files against the Kotlin
 side's dozen, it is not in the compile gate, and no CI job compiles Swift at
 all. Issue #31 is open on whether to finish it or delete it.
 
-## 2026-09-09 — Depend on AshIntrospection for the shared RPC core
-
-`Rpc.Pipeline` is a thin Kotlin-flavoured wrapper over
-`AshIntrospection.Rpc.Pipeline`; `Rpc.Runner` and the field formatters go
-through the same package.
-
-Why: field selection, error shaping and formatter rules are identical across
-the TypeScript, Kotlin and Swift clients, and three copies would drift.
-
-Cost: a bug in the shared core lands here as a bug in this library with no
-local fix. Issue #48 is one — the runner reaches for the type-blind
-`format_output/2`.
-
 ## 2026-09-09 — Raise dependency floors to the newest patched release
 
 `mix.exs` sets a floor for `ash`, `ash_phoenix`, `phoenix`, `plug` and `mint`,
@@ -196,8 +183,8 @@ rather than on a concrete date class.
 ## 2026-09-11 — `RpcResult<T>`, not a result class per action
 
 Every generated RPC function returns `RpcResult<T>` with `T` named for that
-action: `RpcResult<Author>`, `RpcResult<AshPage<Author>>`,
-`RpcResult<AshMetadata<Event, RegisterEventMetadata>>` (#22).
+action: `RpcResult<Author>`, `RpcResult<AshPage<Author>>` (#22). A write's
+metadata sits beside `data`, read with `metadataAs<M>()` (#152).
 
 Why not the `{Action}Result` sealed classes the generator already emitted?
 Because nothing could write a helper over them. Fifteen unrelated classes
@@ -214,59 +201,30 @@ Cost: breaking for every caller. `result.dataAs<Todo>()` becomes
 `RpcResult<Todo>`. `dataAs()` survives as an extension on
 `RpcResult<JsonElement>`, which is what the channel client returns.
 
-## 2026-09-11 — One page and one envelope type, with hand-written serializers
+## 2026-09-11 — One page type, with a hand-written serializer
 
-`AshPage<T>` is what every paginated read returns and `AshMetadata<T, M>` is
-what a mutation with exposed metadata returns. Both carry a hand-written
-`KSerializer` that reads two different JSON shapes into one type.
+`AshPage<T>` is what every paginated read returns. It carries a hand-written
+`KSerializer` that reads two JSON shapes into one type.
 
-Why: which shape the server sends is decided by the request, not by the
-action, so a generated function cannot name one. A read answers with a bare
-JSON array when the request carried no `page` and a page object when it did
-(`AshIntrospection.Rpc.ResultProcessor.process/4`), and Ash 3 defaults every
-read to offset **and** keyset pagination, so that is nearly every read. A
-mutation wraps its record as `%{data:, metadata:}` only while some metadata
-survives the client's `metadataFields` narrowing, and returns the bare record
-otherwise (`AshIntrospection.Rpc.Pipeline.add_mutation_metadata/3`). The
-alternative — declare one shape and let the other throw — is the defect
-class of #24, #51 and #54.
+Why: which shape the server sends is decided by the request, not by the action,
+so a generated function cannot name one. A read answers with a bare JSON array
+when the request carried no `page` and a page object when it did, and Ash 3
+defaults every read to offset **and** keyset pagination, so that is nearly every
+read. The alternative, declaring one shape and letting the other throw, is the
+defect class of #24, #51 and #54.
 
-Cost: two serializers this repository maintains by hand, and one heuristic.
-`AshMetadata` treats an object carrying both `data` and `metadata` as the
-envelope, which misreads a resource that publishes attributes with both of
-those names when the metadata has been narrowed away. Nothing else produces
-that pair. Both are decoded from real `Runner` responses by the round-trip
-gate, including the narrowed-away case.
-
-## 2026-09-11 — The DSL's `get?` reaches the core as the Ash action's `get?`
-
-`Rpc.Runner.execute_action/7` copies the `rpc_action`'s `get?` onto the
-introspected `Ash.Resource.Actions.Read` struct before the pipeline sees it
-(#25). `get_by` implies `get?`, so naming the lookup fields is the whole
-statement and no config can ask for a key and a list in the same breath.
-
-Why: `AshIntrospection.Rpc.Pipeline.execute_read_action/3` reads `action.get?`
-for one thing only — choosing `Ash.read_one/1` over `Ash.read/1` — and
-builds the query from `action.name`. Setting that one field selects the
-single-record path and changes nothing else. The alternative was a new config
-key in the shared core, which is a release of `ash_introspection` before this
-library could ship the option at all.
-
-Cost: the runner writes to a struct Ash owns. If the core ever reads `get?`
-for something besides that branch, the override does more than this library
-intends, with no signal. `mix.exs` pins `ash_introspection ~> 0.3`, so that is
-the line to re-read on a bump.
+Cost: one serializer this repository maintains by hand. The round-trip gate
+decodes both shapes from real `Runner` responses.
 
 ## 2026-09-11 — A switched-off read parameter is refused, not dropped
 
 `enable_filter? false` and `enable_sort? false` remove the property from the
-generated config class *and* make `Rpc.Runner.check_read_surface/3` reject a
-request that sends it anyway (#25).
+generated config class *and* make the server reject a request that sends it
+anyway (#25).
 
 Why: no current client can send the parameter, so only a stale one reaches
 this error — and dropping it in silence would hand that client the whole
-table with no way to know it had asked for a subset. The shared core already
-reasoned this way about `identity` on a read.
+table with no way to know it had asked for a subset.
 
 These options shape an action's API surface. They are not authorization. Ash
 policies run on every request regardless of what the DSL exposes, and
@@ -291,11 +249,9 @@ compiler could have told it. A missing field widens the lookup into a
 `Ash.Query.do_filter/2`, which reads a map operand as an operator expression
 and turns an exact lookup into an arbitrary predicate.
 
-Cost: one more generated class per `get_by` action, and a wire key two
-generators have to spell the same way. `@SerialName` carries the resource's
-own field name to match `InputTypes.generate_input_type/2`, and the round-trip
-check `#25 getBy encodes the key the server reads` re-encodes the class and
-compares it to the payload the fixture's hit was produced by.
+Cost: one more generated class per `get_by` action. The round-trip check
+`#25 getBy encodes the key the server reads` re-encodes the class and compares it
+to the payload the fixture's hit was produced by.
 
 ## 2026-09-11 — A shared `AshMoney` class, and no union for an ltree
 
@@ -312,7 +268,7 @@ and what `AshMoney.Types.Money.json_schema/1` documents. `amount` stays a
 into a `Double` would round it.
 
 Why `AshMoney` and not upstream's `Money`: the generated file already prefixes
-its own shared classes `Ash` — `AshRpcError`, `AshPage`, `AshMetadata` —
+its own shared classes `Ash` — `AshRpcError`, `AshPage` —
 and a consumer's own `Money` class is likelier than a clash on that prefix.
 
 Why `List<String>` for an ltree under both `escape?` settings: upstream types
@@ -327,157 +283,19 @@ be checked end to end here for the same reason — the round-trip gate has no
 money response to decode, so `client_server_contract_test.exs` holds the class
 to ash_money's documented shape instead.
 
-## 2026-09-11 — Stage 4 formats by type, and this library keeps its envelope
+## 2026-09-12 — One manifest module per app, which the app declares
 
-`Rpc.Runner` called `Pipeline.format_output/1`, which renames field names and
-never looks at a value, so `AshIntrospection.Rpc.ValueFormatter` never ran on
-a response. A `:vector` attribute therefore reached `Jason` as the packed
-binary `%Ash.Vector{}` carries and raised `Jason.EncodeError`, and every
-request touching it returned a 500 (#71).
+`ash_rpc` answers from a manifest it is handed and builds none itself. So
+`AshKotlinMultiplatform.Manifest` sits next to `AshKotlinMultiplatform.Rpc`, which
+names the client-facing actions. It is a standalone `use Spark.Dsl` module rather
+than a domain extension: one domain cannot see the others, and two manifests
+would disagree when one resource appears in two `kotlin_rpc` blocks. A domain
+transformer also has nowhere to hang a compile-time dependency on the *other*
+domains, which is the whole point of the edges.
 
-The shared core's type-aware entry point, `format_output_with_request/3`, is
-not a drop-in and was not adopted. It builds its own `%{success:, data:}`
-envelope, duplicating `Runner.build_success_response/1`, and it hoists action
-metadata to a sibling of `data` where this library nests it. Measured on
-`ash_introspection` 0.4.1: routing stage 4 straight through it fails seven
-tests, all of them that hoist, and the generated Kotlin declares no top-level
-`metadata` — so it is a decode break, not a test failure.
-
-`Rpc.Pipeline.format_data/2` is the answer: it asks the shared function to
-format the payload, takes the payload back out of the envelope, and matches
-the `%{data:, metadata:}` shape stage 3 produces so metadata stays nested.
-The nesting decision is #24's and is unchanged.
-
-The dependency floor moved to `~> 0.4` for this. 0.4.0 is the first release
-whose stage 4 formats a multi-record read; on 0.3.0 the same change returned
-internal atom keys for every list and page read and failed twelve tests.
-
-Cost: two wire changes, both deliberate.
-
-An untyped `Ash.Type.Map` no longer has its keys renamed. They are data, not
-field names, and renaming them meant a value written as `created_by` could
-never be read back under the name it was written with. A typed map still has
-its declared field names formatted, which is what makes this a rule rather
-than an omission.
-
-A `field_names` override is now honoured, where before both the server and the
-generator ignored it. They agreed by doing nothing, so fixing either side
-alone would have sent `addressLine1` to a class declaring `address_line_1` —
-the #24 and #51 shape, code that compiles and decodes `null`. Both moved
-together, and `Resource.Info.client_field_name/3` is the one function both
-ask. The request side followed in #151: see the last entry.
-
-Not fixed, and named here so it is not rediscovered: `Runner` parses `input`
-before it knows any field's type, so nested keys inside an untyped map are
-still snake_cased on the way in. A key sent as `createdBy` is stored and
-returned as `created_by`. Resolving input keys by type means minting atoms for
-unknown names, which reopens the atom-table exhaustion #18 closed.
-
-## 2026-09-23 — A parsed client key is a string, and atoms are resolved by name
-
-`Runner.to_snake_case_key/1` returned an atom when `String.to_existing_atom/1`
-found one and a string when it did not. One `input`, `filter`, `page`,
-`identity` or `getBy` map therefore held `:retry_count` beside `"created_by"`,
-and which of the two a key got followed the modules the VM had loaded rather
-than the request (#77). The entry below fixed that for the keys inside an
-untyped map; the parser itself still returned two types, so the map holding
-the attribute did too.
-
-The parser moved to `Rpc.KeyNames` and returns a string for every key. The
-atoms it used to return existed to name a known argument, attribute or option,
-so `KeyNames.resolve/2` does that lookup against a list the caller already
-holds. Four callers need it and each knows its own names: Ash's page options
-for `page` (`Ash.Page.page_opts/1` reads `page[:limit]` with atom keys), the
-resource's attributes for `identity` (the shared pipeline matches with
-`Map.has_key?(identity, :id)`), the DSL's own list for `getBy`, and a `:map`
-attribute's declared fields for the keys inside it. `input` and `filter` need
-no atoms — `Ash.Changeset.for_create/4` and `Ash.Query.filter_input/2` read
-string keys.
-
-Cost: Elixir code that pattern-matches a parsed map inside the request path
-now reads `%{"title" => "x"}` where it read `%{title: "x"}`. No wire change —
-Jason encodes both spellings identically — so no generated client moves.
-`String.to_atom/1` is still called nowhere, so #18 stays closed. The
-camelCase-to-snake_case asymmetry (#76) is untouched and stays open: a key
-sent as `createdBy` inside an untyped map is still stored as `created_by`.
-
-## 2026-09-16 — Untyped map values never promote a data key to an atom
-
-`Runner.to_snake_case_key/1` (now `Rpc.KeyNames.internal_key/2`) promoted a
-key to an atom with
-`String.to_existing_atom/1`, which succeeds the moment ANY loaded code has
-interned that exact atom, not only this app's own. The paragraph above only
-ever measured the safe path: "created_by" and "retry_count" were never atoms
-anywhere in the VM when it was written. Upgrading to ash 3.33.4 (#81) pulled
-in reactor 1.0.7, whose `Reactor.Error.Invalid.RetriesExceededError` defines a
-`:retry_count` struct field, interning that atom at load — so an untyped
-`:metadata` attribute holding `retry_count` came back with a mixed
-atom/string-keyed map that does not round-trip through JSON the same way
-twice.
-
-`Runner.convert_keys_to_atoms/2` (now `Rpc.KeyNames.parse/3`) checks, once it
-resolves a key to an
-attribute whose type is an unconstrained `Ash.Type.Map`, and stops promoting
-keys under it: they are still snake-cased on the way in, per the rule above,
-but kept as strings always. This closes the atom-promotion half of the risk
-without touching the camelCase-snake_case asymmetry, which stays deliberately
-unfixed for the reason given above — resolving it fully means minting atoms
-for names Ash never declared, which #18 still forbids. No new atoms are
-minted anywhere by this change.
-
-## 2026-09-12 — The manifest module lives here, not in the core
-
-`ash_introspection` builds no manifest because building one needs a Spark DSL
-that names the client-facing actions, and that library ships none — the
-recorded reason its issue 26 was declined. So `AshKotlinMultiplatform.Manifest`
-sits next to `AshKotlinMultiplatform.Rpc`, which already names them. It is a
-standalone `use Spark.Dsl` module rather than a domain extension: one domain
-cannot see the others, a per-domain manifest would fight itself when the same
-resource appears in two `kotlin_rpc` blocks, and a domain transformer has
-nowhere to hang a compile-time dependency on the *other* domains — which is
-the whole point of the edges.
-
-**Cost.** A consumer now has a module and a config line to declare, and
-`mix ash_kotlin_multiplatform.install` exists to write both. Two transformers
-and a full reachability walk run on every compile of that module, for output
-nothing reads yet (see [risks.md](risks.md)).
-
-## 2026-09-12 — The entrypoint lookups are keyed off `entrypoint.config`
-
-`AshIntrospection.Manifest.Decorator.decorate/3` offers an `:entrypoint_name`
-callback and builds a global lookup from it. The callback receives
-`(resource, action_name)` and never reads `entrypoint.config`, so it cannot
-tell two client-facing operations over one Ash action apart — and this library
-has those by design. `AshKotlinMultiplatform.Rpc`'s own moduledoc exposes
-`MyApp.Todo`'s `:read` twice, as `list_todos` and `get_todo`. Supplying the
-callback makes the decorator raise "two entrypoints claim the client-facing
-name" and stops the documented example compiling.
-
-So we pass no `:entrypoint_name`, leave the core's `entrypoint_lookup` empty,
-and build `:rpc_action_lookup` and `:typed_query_lookup` in
-`Transformers.DecorateManifest` off `entrypoint.config`, which is the only
-place a client-facing name exists.
-
-**Cost.** Two lookups this repository maintains instead of one the core
-maintains, and a standing constraint: nothing downstream may key an entrypoint
-by `{resource, action}`. The constraint is written in the transformer's
-moduledoc, where the next reader hits it. A 3-arity callback in the core would
-remove the duplication; it was not worth blocking stage 3 on.
-
-## 2026-09-12 — `include_private_relationships?: true` when generating
-
-`Ash.Info.Manifest.Generator.generate/1` defaults it to `false`.
-`ash_introspection` shipped stage 1 with the default and its
-`ResourceInfo.relationship/3` then answered `nil` for a private `belongs_to`
-where `Ash.Resource.Info` answers the relationship;
-`ResourceFields.get_field_type_info/3` inherited the bug because it asks
-`relationship/3` for a field's type. Passing `true` keeps this library from
-repeating it one layer out.
-
-**Cost.** A larger manifest than the client strictly needs — private
-relationships are not generated into Kotlin. `Test.Book.editor` is the fixture,
-and the test carries an oracle asserting the generator's defaults omit it, so
-the assertion cannot pass for the wrong reason.
+**Cost.** A consumer has a module and a config line to declare, and
+`mix ash_kotlin_multiplatform.install` exists to write both. A full reachability
+walk runs on every compile of that module.
 
 ## 2026-09-12 — The compile edges are measured, not asserted
 
@@ -539,10 +357,10 @@ nine embedded fixtures that walk found 1 type and the manifest found 8, and
 the generated Kotlin named `Edition`, `UnionNote` and `SummaryOpts` without
 declaring them.
 
-We accept the widening, as `ash_typescript` does. `Cover`, `Summary`,
-`SecretNote` and `VaultSeal` now get classes although no generated data class
-field names them; the Kotlin compile gate checks every one. The alternative, a
-deeper walk of our own, is the code `ash_introspection#23` exists to delete.
+We accept the widening, as `ash_typescript` does. `Cover`, `Summary` and
+`SecretNote` now get classes although no generated data class field names them;
+the Kotlin compile gate checks every one. The alternative is a deeper walk of our
+own beside the one Ash already does.
 
 The manifest is now required. `Manifest.manifest_module/0` raises when
 `config :ash_kotlin_multiplatform, :manifest` is unset, naming the config line
@@ -567,133 +385,20 @@ resolves upstream where it belongs. `mix.exs` floors ash there and
 `Resource.Info.returned_resource/1` names the resource a generic action
 returns: a bare resource module, a `:struct` whose `instance_of` is a
 resource, a NewType over either, or a list of any of them. Codegen names the
-Kotlin class from it (#87), and `Rpc.Runner` takes the default fields of a
-request with no `fields` from it (#88). Before #88 the runner took the owner's
-attributes, so `summarize_book` sent Book's five keys, all null, and Kotlin
-decoded `Summary(label=null)` with no error.
+Kotlin class from it (#87), and the config's default `fields` come from the same
+resource (#88). Before #88 `summarize_book` asked for Book's five keys, all null,
+and Kotlin decoded `Summary(label=null)` with no error.
 
-It is not ash_introspection's `action_returns_field_selectable_type?/1`. That
-function has no branch for a bare resource module, so it answers
-`{:error, :not_field_selectable_type}` for `Book.summarize`, which returns
-the embedded `Summary`. The runtime `FieldSelector.select_fields/5` does take
-that branch. Fixing the shared classifier first would need an
-ash_introspection release before 0.2.0.
-
-A generic action returning a map, struct or keyword list with declared
-`fields` defaults to those names, for the same reason. A tuple with declared
-`fields` takes the positional template `FieldSelector.select_tuple_fields/4`
-builds for an empty request. The map came in #88; the other three sent Book's
-null keys until #95. An untyped container and a scalar keep their responses.
-
-A union return is the one case the runner cannot fill in, so since #96 it
-sends an EMPTY template. Which member is active is decided at result time by
-`%Ash.Union{type:}`, and the same action can answer with a different member
-each call, so there is no set of field names to send ahead of the result. An
-empty template is what
-`AshIntrospection.Rpc.ResultProcessor.extract_union_value/4` reads as "this
-member's declared fields", so each member gets exactly what the paragraph
-above gives its own type: a resource member its public attributes, a typed map
-member its declared fields, a scalar member the value. Sending Book's
-attribute names instead returned `nil` for a single union and `[]` for a list,
-whatever the member was.
-
-That empty template needs `ash_introspection` 0.5.1, which is the floor in
-`mix.exs`. On 0.5.0 the same request returns `nil` with or without `fields`
-(ash_introspection#84).
-
-**Cost.** Breaking on the wire for a client that omitted `fields` on such an
-action, so it ships in 0.2.0 with #84 and #87. `FieldSelector` still carries
-its own classifier, and the two disagree on embedded resources until
-ash_introspection gains the branch. When it does, `returned_resource/1` can
-delegate to it.
-
-## 2026-09-19 — Two pipeline configs: one for compiling, one for requests
-
-The request path reads the compile-time manifest
-(`ash_introspection#23` stage 5a, PR 4), and the config it reads it from is a
-second builder rather than a widened `build_config/0`.
-
-`AshKotlinMultiplatform.Manifest.Transformers.DecorateManifest` calls
-`Rpc.Pipeline.build_config/0` to build the config it decorates the manifest
-WITH, at `decorate_manifest.ex:66`, while the manifest module is still
-compiling. `build_config/0` reading
-`config :ash_kotlin_multiplatform, manifest:` would therefore ask the module
-being compiled for its own persisted state — a cycle with no useful answer,
-and the decoration is exactly what does not exist yet at that point. The same
-argument covers the compile-time verifiers and both code generators, which call
-the readers before any manifest exists.
-
-So `request_config/0` and `request_config/1` are `build_config/0` and `/1` plus
-`:manifest` and `:manifest_namespace`, and the five request entry points take
-them: `Runner.execute_action/7`, `Runner.field_selector_config/1`,
-`Pipeline.execute_ash_action/1`, `Pipeline.process_result/2` and
-`Pipeline.format_data/2`. `build_config/0` keeps exactly one caller that must
-never see a manifest, and a test asserts the key is absent so merging the two
-fails a test rather than a build.
-
-### The manifest travels bare, not as a prepared `Source`
-
-`AshIntrospection.ResourceInfo` reads through an
-`AshIntrospection.ResourceInfo.Source`, which is two lookup maps built from the
-manifest. A consumer can persist a prepared `Source` once, at compile time, or
-hand over the bare `%Ash.Info.Manifest{}` and let each entry point prepare it.
-This library hands it over bare.
-
-Measured on 2026-09-19 against this repo's test manifest (7 resources, 11
-types), median of 200 batches of 1000 calls:
-
-| Call | Cost |
-| ---- | ---- |
-| `ResourceInfo.prepare/2` — one `Source` | 250 ns |
-| `ResourceInfo.normalize_config/1` | 323 ns |
-| `Pipeline.request_config/0` | 140 ns |
-| `Pipeline.build_config/0` | 81 ns |
-
-Four prepares per request is about 1.0-1.3 us. A full `run_action/3` on the
-same machine is 41 us for a five-record read with no `fields` and 162 us for
-one with a nested relationship, so the prepares are 1-3% of a request — and
-the end-to-end medians did not separate from `main` across two runs (36/148/53
-us against 44/199/65 us, then 41/162/59 against 41/163/55; the spread within
-one side is larger than the difference between them).
-
-The reason is not the number. Persisting a prepared `Source` would put an
-`ash_introspection` internal struct in this library's own persisted DSL state,
-so a change to `Source`'s shape would become a manifest recompile the consumer
-has no way to notice — the same class of staleness the compile edges exist to
-prevent. `ash_introspection#23` stage 5a's PR 6 revisits the hand-over with
-these numbers in hand.
-
-**Cost.** A stale or wrongly scoped manifest now costs requests, not only
-codegen: an `rpc_action` the manifest does not carry answers
-`action_not_found` where the live domain scan found it. That is the point of
-the change and it is what `runner_manifest_source_test.exs` asserts, but a
-consumer who never recompiled their manifest module meets it as a 404 rather
-than a short type list. `run_action/3`'s `otp_app` argument now selects
-nothing, because the manifest config names one module for the library. The
-argument stays on the public entry points.
-
-## 2026-09-26 — `argument_names` is resolved in `Resource.Info`, like `field_names`
-
-`Resource.Info.original_argument_name/3` maps an override back to its argument
-for `Rpc.KeyNames` (#23). The override is the wire name, used verbatim. Without
-one the wire name is the formatted one, `penName`, since #151.
-
-The server accepts both names of a renamed argument, so a client built before
-the rename keeps working. When a request carries both, the override's value
-wins, for `field_names` too: the override is what the generated client sends.
-`KeyNames` sorts override-named keys last before building the map.
-
-Only `?` is rejected for an unmapped argument, and only on an exposed action.
-A `_1` suffix compiles and round-trips as the raw name, so rejecting it would
-break working configs. The manifest decorator's `argument_name_mappings` are
-built without this DSL and read by nothing on the request path; they are left
-alone.
+A generic action returning a map, struct, keyword list or tuple with declared
+`fields` defaults to those names, for the same reason (#95). A union lists each
+member with that member's own fields, because which one is active is decided when
+the action answers (#96).
 
 ## 2026-09-26 — Four read-only `rpc_action` options, enforced at compile time
 
 All four are documented "Read actions only", the same claim `get_by` made
 before #69. Nothing enforced it: `get?` shaped the generated client into a
-single-record call while `ConfigBuilder` and `Runner.apply_get?/2` both kept
+single-record call while `ConfigBuilder` and the runner both kept
 matching on `type: :read` only, so the server ran the action untouched — a
 decode mismatch at runtime, not a compile error. `not_found_error?`,
 `enable_filter?` and `enable_sort?` have no reader on a non-read at all; a
@@ -788,51 +493,6 @@ Cost: an array-of-union or `NewType`-wrapped union attribute keeps reaching
 the client as untyped `JsonElement` rather than a checked sealed class, same
 as before this ticket.
 
-## 2026-09-27 — Every error goes through the core's error protocol (#28)
-
-`Rpc.Runner.error_response/2` is the one place a failure becomes a response.
-The request reasons this library and the core pipeline return while reading
-the request go to `AshIntrospection.Rpc.ErrorBuilder`; everything else goes
-to `AshIntrospection.Rpc.Errors.to_errors/6` with the domain, resource,
-action and the caller's context. Twelve hand-rolled clauses, which sent
-`Exception.message/1` and `inspect/1` to the client, are gone.
-
-Why: the core already redacts. Its `Forbidden.Policy` impl ignores Ash's
-breakdown switch, its `UnknownError` impl sends a fixed message, and a
-crashing `error_handler` fails closed. Extending our own clauses meant
-re-deriving each of those, and they had drifted: a policy refusal sent ten
-stack frames.
-
-The request-reason list is closed on purpose. `ErrorBuilder`'s fallback puts
-`inspect/1` of an unknown tuple into `details.error`, so a tuple outside the
-list goes to `Errors.to_errors/6`, which says "Something went wrong". A probe
-that widens the list to every atom-tagged tuple stays green, because Ash wraps
-whatever an action returns before `Runner` sees it; the list guards the next
-tuple someone adds, not one a test can send today.
-
-Bread crumbs are cleared before the core sees an error. Splode prefixes
-`Exception.message/1` with them ("Error returned from: MyApp.Post.create"),
-and the core's `Required` and `NotFound` impls send that message. The server
-log keeps the original error.
-
-`message` arrives as finished text, with `vars` beside it (decision 2 on PR
-#123). Error keys were pinned to `:camel_case` here regardless of
-`output_field_formatter`; #57 (below) makes them follow it.
-
-A request error is wrapped in `Rpc.RequestError`, class `:invalid`, so it
-reaches both handlers through the core rather than through a second handler
-path here (decision 5 on PR #123). A plain exception would not do:
-`Ash.Error.to_error_class/1` turns any exception outside an Ash class into an
-`UnknownError`, which the core words as "Something went wrong".
-
-A failure after the action ran answers `result_unavailable` (decision 6 on PR
-#123), static and outside the handlers, so it cannot fail in turn. The runner
-covers a raise while formatting; the controller covers the encoder refusing
-the result. We did not add an encode check to the runner: it would encode
-every success response twice.
-
-Cost: the wire `type` and `shortMessage` values changed.
-
 ## 2026-09-28 — The upgrade task prints straight to the shell
 
 `Mix.Tasks.AshKotlinMultiplatform.Upgrade` (#124) calls `Mix.shell().info/1`
@@ -851,38 +511,6 @@ that same upgrade — the old copy of the task stays loaded in the VM and
 runs instead of the new one, and prints nothing about a release it does not
 know. The task's fallback notice and the README's "Upgrading" section are
 what reach that consumer, on their next direct run of the task.
-
-## 2026-09-28 — Error response keys follow output_field_formatter (#57)
-
-`Rpc.Runner.to_client/1` reads the real `output_field_formatter` instead of
-pinning `:camel_case`, and looks up `message`, `vars`, `fields`, `field` and
-`details` by their formatted names instead of assuming the literal English
-strings. `ErrorFormatter.format/2` already walked every nested map, so the
-fix reaches `vars` and `details` entries at any depth, not only the nine
-top-level keys.
-
-`result_unavailable/2` and `shaping_failure/2` are the two "must not fail"
-paths (decisions 3 and 6 above): they cannot call `ErrorFormatter.format/2`
-directly and risk a broken custom formatter turning an already-failed
-response into an unhandled exception. Both go through a new `static_error/1`
-helper that formats with the real formatter and falls back to the fixed
-camelCase shape if formatting itself raises — which none of the three
-built-in formatters can do, only a project's own `{module, function}`
-formatter.
-
-`KotlinStatic.generate_error_types/0` emits `@SerialName` on `shortMessage`
-and `errorId` exactly when the formatted wire name differs from the fixed
-Kotlin property name, mirroring `ResourceSchemas.property_name/2`. Under the
-default `:camel_case` every wire name already equals the property name, so
-this generates the same source as before.
-
-Owner's answer, given in chat: ship it as a documented breaking change, with
-no compatibility flag. `CHANGELOG.md` and the `0.3.0` notice in
-`mix ash_kotlin_multiplatform.upgrade` both record it.
-
-Cost: an app already running `:snake_case` gets `short_message`/`error_id`
-in place of `shortMessage`/`errorId`, on every error, in this release. An
-app on the default `:camel_case` sees no change.
 
 ## 2026-09-30 — Kotlin identifiers are checked at codegen time (#33)
 
@@ -955,3 +583,68 @@ existing call without `fields` would then fail, so we did not.
 
 Cost: a new public attribute reaches an app only after it generates its client
 again. An app that wants a small response has to say so.
+
+## 2026-12-24 — Requests run through `ash_rpc`, and the runner stays the way in
+
+`ash_rpc` is the code this library shared with `ash_introspection`, maintained by
+the Ash team. Every request now goes through it, and about 1,800 lines of ours
+are gone (#152). `Rpc.Runner.run_action/3` and `validate_action/3` keep their
+names and arguments, because an app's own channel code calls them.
+
+We did not mount `AshRpc.Plug` in place of the controller. It raises again after
+it replies, and it answers 500 when a result cannot be encoded. The controller's
+overrides, `get_actor/1`, `get_tenant/1`, `get_context/1` and
+`handle_unauthorized/1`, are also what every app already wrote.
+
+Cost: the runner calls the four stages of `AshRpc.run_action/4` in
+`AshRpc.Pipeline`, which `ash_rpc` marks as private. Nothing public says whether
+the action had run when something failed. Every runner test goes through them, so
+an upgrade that changes one fails here.
+
+## 2026-12-24 — A tenant in the request is dropped, not refused
+
+`ash_rpc` lets the request's `tenant` replace the one the server chose. In a
+trial, a user of tenant B sent "tenant A" and read tenant A's records. The runner
+removes it before `ash_rpc` sees the request, under every key it could arrive as
+(#152). An app that lets users pick a tenant reads it in `get_tenant/1`, after
+checking that the user belongs there.
+
+We drop it rather than refuse it because the generated config of a multitenant
+action has a `tenant`, so every such request carries one.
+
+Cost: a client that sends the wrong tenant gets its own tenant's rows, with no
+error to say so.
+
+## 2026-12-24 — The manifest carries public fields only
+
+`ash_rpc` serves every relationship the manifest holds and does not look at
+`public?`. This library used to build the manifest with
+`include_private_relationships?: true`, and with that on, a client could select
+`Book.editor` through the new runner. The option is off now (#152).
+
+Cost: a type that only a private relationship reaches gets no generated class.
+No request could return one.
+
+## 2026-12-24 — A failure after the action ran has an error of its own
+
+`result_unavailable` tells the client that the action ran and its result could
+not be sent. `ash_rpc` answers `internal_error` for that, the same as for an
+action that never ran, and an app that retries on it writes twice. The runner
+knows which it is because it runs the stages itself. We first inferred it from the
+exception, on the belief that Ash wraps whatever an action raises. It does not: a
+destroy whose change raised left the record in place and told the client it had
+run.
+
+Cost: it covers what happens after the action returned. A notifier or an
+`after_transaction` hook that raises after the commit is inside the action, and
+answers `internal_error`.
+
+## 2026-12-24 — Errors send names, never details
+
+`Rpc.Profile` turns off `ash_rpc`'s error details, hints and policy reports. An
+error names what the client sent and nothing else, and a private name gets the
+answer a name that does not exist gets. The message has places that `vars` fills
+in, and the generated `AshRpcError.message` fills them, so an app can still show
+it as it is.
+
+Cost: every error type and text changed once more in 0.4.0.

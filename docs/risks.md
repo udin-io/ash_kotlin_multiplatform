@@ -55,23 +55,28 @@ an already-star-imported package, or a new star import, greps the
 generated fixture for other bare uses from that import and updates
 `@reserved_names_by_package` in the same PR.
 
-### The shared core formats values by type, and this library never asks it to
+### `ash_rpc` serves whatever the manifest holds
 
-`Rpc.Runner.execute_action/7` formats a response with
-`AshIntrospection.Rpc.Pipeline.format_output/1`, which formats field names and
-nothing else. Nothing in `lib/` calls `AshIntrospection.Rpc.ValueFormatter`, so
-every value the shared core would format by type reaches the JSON encoder raw.
-Measured 2026-09-11: a `:vector` attribute arrives as `%Ash.Vector{}`'s packed
-binary and raises `Jason.EncodeError`, which is #71. The same path carries
-unions, typed maps and custom types with map storage.
+`ash_rpc` never checks `public?`. A generator option that puts a private field,
+relationship, calculation or aggregate in the manifest hands it to every client,
+with the policies as the only guard. That happened once, while #152 was built:
+the manifest carried private relationships, and `Book.editor` was selectable.
 
-*Watch:* the round-trip gate, but only where the fixture goes — it carries no
-vector response, because the server cannot produce one.
-*Do:* fix #71 with a round-trip entry per shape. The type-aware entry point
-`Pipeline.format_output_with_request/3` is not a drop-in: it builds the
-`%{success:, data:}` envelope `Runner.build_success_response/1` already builds,
-and its `ValueFormatter.format/5` passes a list of records through untouched,
-so a list read would lose the field-name formatting it has today.
+*Watch:* `build_manifest_test.exs` asserts that no private field of a published
+resource has a client name, and `runner_manifest_source_test.exs` selects, filters
+and sorts by one and expects a refusal.
+*Do:* never pass an `include_private_*?` option. An `ash` upgrade that changes one
+of their defaults fails the first test.
+
+### `ash_rpc` is young, and we call private functions of it
+
+`mix.exs` allows `~> 0.3.0`, so a 0.4 needs a decision here. `Rpc.Runner` calls
+four functions of `AshRpc.Pipeline`, a module without public docs.
+
+*Watch:* the runner tests, which all go through the four, and `ash_rpc`'s
+changelog on every upgrade.
+*Do:* ask upstream for a public way to tell a failure before the action from one
+after it, then call `AshRpc.run_action/4`.
 
 ### Swift is generated and never compiled
 
@@ -148,30 +153,20 @@ The aggregate route used to be a second way, and is closed. Ash follows a
 `Test.PrivateMeta` reaches `manifest.types` and both generators declare it
 (#100).
 
-Since `ash_introspection#23` stage 5a's PR 4 the request path reads the same
-manifest, so the two can no longer disagree — and the failure mode moves with
-it. A stale or wrongly scoped manifest used to cost a short type list and a
-file that would not compile; it now also costs requests, because
-`Rpc.Runner.discover_action/2` answers `action_not_found` for an `rpc_action`
-the manifest does not carry. The compile edges in
-[architecture.md](architecture.md) are what keep it from going stale, and they
-are measured rather than assumed.
+Every request reads the same manifest, so the two cannot disagree, and a stale or
+wrongly scoped one costs requests too: `action_not_found` for an `rpc_action` it
+does not carry. The compile edges in [architecture.md](architecture.md) are what
+keep it from going stale, and they are measured rather than assumed.
 
 **What we watch.** The Kotlin compile gate, which fails on any undeclared
 class. The embedded-class tests in `resource_schemas_test.exs` and
-`swift/codegen_test.exs`, one per route, nine routes each. Since the
-`ash_introspection ~> 0.6` floor (stage 5a's PR 8) one drift case stopped
-being silent: a resource the manifest carries that
-`Manifest.Decorator.decorate/3` skipped raises
-`AshIntrospection.ManifestError` naming the module and the namespace, instead
-of reading live and answering correctly.
+`swift/codegen_test.exs`, one per route.
 
 **What we would do.** If a consumer reports an undeclared embedded class, find
 the route, add a fixture for it, and fix reachability upstream rather than
 walking attributes here again. The aggregate route is the worked example: the
 fixture landed with #84, the fix was ash-project/ash#2950, and taking it here
-was #100. The request path moved onto the manifest in `ash_introspection#23`
-stage 5a's PR 4.
+was #100.
 
 ### `Code.ensure_compiled!` inside a transformer can deadlock
 
@@ -205,8 +200,8 @@ behaviour cannot drift silently, and the installer never writes `:domains`.
 Nothing stops a consumer writing it by hand.
 
 **What we would do.** The moduledoc carries a warning admonition. If it bites
-anyone, make the option raise unless `Mix.env() == :test`. Since stage 5a's
-PR 4 it costs more than a short type list: a manifest scoped away from a
+anyone, make the option raise unless `Mix.env() == :test`. It costs more
+than a short type list: a manifest scoped away from a
 domain answers `action_not_found` for every `rpc_action` in it.
 `runner_manifest_source_test.exs` asserts exactly that, which is also what
 proves the request path reads the manifest at all.
@@ -266,12 +261,11 @@ access question with a policy, never a DSL switch.
 
 ### `show_raised_errors? true` sends what the failing code wrote
 
-The core applies the option to every error from the domain, not only a raise.
-It sends `Exception.message/1`, which can carry a connection string or a key,
-and with Ash's own `show_policy_breakdowns?` on it sends the policy report and
-the actor. `type` becomes the exception's module name. It defaults to `false`.
-Limiting it to raised errors needs a change in ash_introspection's
-`Errors.process_single_error/6`.
+It applies to every error an action returns, not only an unknown one. It sends
+`Exception.message/1`, which can carry a connection string or a key, and with
+Ash's own `show_policy_breakdowns?` on it sends the policy report and the actor.
+`type` becomes the exception's module name. It defaults to `false`. An exception
+that escapes the action never sends its text.
 
 *Watch:* a production config that sets it.
 *Do:* keep it to development configs; the option's doc says so.
@@ -289,14 +283,11 @@ wrong with no compile error.
 *Do:* type `filter` as `{Resource}FilterInput?` and `page` as a page config,
 gated on `generate_filter_types?/0` so the flag keeps meaning something.
 
-### Two hand-written serializers read two shapes each
+### A hand-written serializer reads two shapes
 
-`AshPage<T>` and `AshMetadata<T, M>` decode a JSON shape the request
-decides, not the action (#22). `AshMetadata` uses a heuristic: an object
-carrying both `data` and `metadata` is the envelope.
+`AshPage<T>` decodes a JSON shape the request decides, not the action (#22): an
+array without `page`, an object with it.
 
-*Watch:* a resource that publishes attributes named both `data` and
-`metadata`, read with the metadata narrowed away — the only input that
-misreads.
-*Do:* the round-trip gate decodes both shapes of both types. Keep a check
+*Watch:* a third shape in an `ash_rpc` release.
+*Do:* the round-trip gate decodes both shapes. Keep a check
 there for any new shape `Rpc.Runner` learns to send.
