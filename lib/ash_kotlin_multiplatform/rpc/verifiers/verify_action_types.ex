@@ -16,7 +16,7 @@ defmodule AshKotlinMultiplatform.Rpc.Verifiers.VerifyActionTypes do
   used in action signatures have valid Kotlin-compatible field names.
   """
   use Spark.Dsl.Verifier
-  alias AshIntrospection.TypeSystem.Introspection
+  alias AshKotlinMultiplatform.Codegen.TypeIntrospection
   alias Spark.Dsl.Verifier
 
   # Suppress dialyzer warnings about MapSet opaque type
@@ -78,14 +78,20 @@ defmodule AshKotlinMultiplatform.Rpc.Verifiers.VerifyActionTypes do
   # CRUD actions return the resource itself, which is already validated by resource verifiers
   defp validate_return_type(_resource, _rpc_action, _action), do: []
 
-  # Only `?` is rejected. A `_1` suffix compiles as a Kotlin property and keeps
-  # its raw name on the wire, so rejecting it would break working configs.
+  # Only `?` is rejected. A `_1` suffix compiles as a Kotlin property, so
+  # rejecting it would break working configs.
   defp validate_argument_names(resource, rpc_action, action) do
+    overrides =
+      resource
+      |> AshKotlinMultiplatform.Resource.Info.kotlin_multiplatform_argument_names()
+      |> Keyword.get(action.name, [])
+
     action.arguments
     |> Enum.filter(& &1.public?)
     |> Enum.filter(fn argument ->
-      resource
-      |> AshKotlinMultiplatform.Resource.Info.client_argument_name(action.name, argument.name)
+      overrides
+      |> Keyword.get(argument.name, argument.name)
+      |> to_string()
       |> String.contains?("?")
     end)
     |> Enum.map(fn argument ->
@@ -115,7 +121,7 @@ defmodule AshKotlinMultiplatform.Rpc.Verifiers.VerifyActionTypes do
 
     # Unwrap NewType if applicable
     {unwrapped_type, unwrapped_constraints} =
-      Introspection.unwrap_new_type(inner_type, inner_constraints, :interop_field_names)
+      TypeIntrospection.unwrap_new_type(inner_type, inner_constraints)
 
     validate_unwrapped_type(resource, unwrapped_type, unwrapped_constraints, context, visited)
   end
@@ -142,7 +148,7 @@ defmodule AshKotlinMultiplatform.Rpc.Verifiers.VerifyActionTypes do
         validate_struct_type(resource, constraints, context, visited)
 
       # Embedded resources - check public fields (skip if already visited)
-      Introspection.is_embedded_resource?(type) ->
+      TypeIntrospection.embedded_resource?(type) ->
         if MapSet.member?(visited, type) do
           []
         else
@@ -301,7 +307,7 @@ defmodule AshKotlinMultiplatform.Rpc.Verifiers.VerifyActionTypes do
 
   defp validate_new_type_fields(resource, new_type_module, context, visited) do
     {_unwrapped_type, unwrapped_constraints} =
-      Introspection.unwrap_new_type(new_type_module, [], :interop_field_names)
+      TypeIntrospection.unwrap_new_type(new_type_module, [])
 
     field_name_mappings = get_typed_struct_mappings(new_type_module)
 

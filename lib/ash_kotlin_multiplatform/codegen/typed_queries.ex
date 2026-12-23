@@ -48,8 +48,8 @@ defmodule AshKotlinMultiplatform.Codegen.TypedQueries do
   ```
   """
 
-  alias AshKotlinMultiplatform.Codegen.TypeMapper
-  alias AshIntrospection.FieldFormatter
+  alias AshKotlinMultiplatform.Codegen.{ClientNames, TypeMapper}
+  alias AshRpc.FieldFormatter
 
   @doc """
   Generates typed query types and constants for the given typed queries.
@@ -162,7 +162,7 @@ defmodule AshKotlinMultiplatform.Codegen.TypedQueries do
       nil ->
         typed_query.name
         |> Atom.to_string()
-        |> AshIntrospection.Helpers.snake_to_pascal_case()
+        |> AshRpc.Case.snake_to_pascal_case()
         |> Kernel.<>("Result")
 
       name ->
@@ -175,7 +175,7 @@ defmodule AshKotlinMultiplatform.Codegen.TypedQueries do
       nil ->
         typed_query.name
         |> Atom.to_string()
-        |> AshIntrospection.Helpers.snake_to_pascal_case()
+        |> AshRpc.Case.snake_to_pascal_case()
         |> Kernel.<>("Fields")
 
       name ->
@@ -261,7 +261,7 @@ defmodule AshKotlinMultiplatform.Codegen.TypedQueries do
     case AshKotlinMultiplatform.Resource.Info.resolve_typed_query_field(resource, field) do
       {:ok, {:relationship, rel}} ->
         nested_type_name =
-          "#{parent_type_name}#{AshIntrospection.Helpers.snake_to_pascal_case(field)}Result"
+          "#{parent_type_name}#{AshRpc.Case.snake_to_pascal_case(field)}Result"
 
         [{rel.destination, nested_fields, nested_type_name}]
 
@@ -398,7 +398,7 @@ defmodule AshKotlinMultiplatform.Codegen.TypedQueries do
 
   defp build_relationship_field(rel, resource, parent_type_name) do
     nested_type_name =
-      "#{parent_type_name}#{AshIntrospection.Helpers.snake_to_pascal_case(rel.name)}Result"
+      "#{parent_type_name}#{AshRpc.Case.snake_to_pascal_case(rel.name)}Result"
 
     formatted_name = format_field_for_client(rel.name, resource)
 
@@ -429,34 +429,16 @@ defmodule AshKotlinMultiplatform.Codegen.TypedQueries do
     end
   end
 
-  defp format_field_for_client(field_name, resource) do
-    formatter = AshKotlinMultiplatform.Rpc.output_field_formatter()
+  # A name that did not resolve stays a string and names no field we know.
+  defp format_field_for_client(name, resource) when is_atom(name) and not is_nil(resource),
+    do: ClientNames.field(resource, name)
 
-    if resource do
-      case get_kotlin_field_name(resource, field_name) do
-        nil -> FieldFormatter.format_field_name(field_name, formatter)
-        client_name -> to_string(client_name)
-      end
-    else
-      FieldFormatter.format_field_name(field_name, formatter)
-    end
-  end
-
-  defp get_kotlin_field_name(resource, field_name) do
-    case AshKotlinMultiplatform.Resource.Info.kotlin_field_names(resource) do
-      field_names when is_list(field_names) ->
-        Keyword.get(field_names, field_name)
-
-      _ ->
-        nil
-    end
-  rescue
-    _ -> nil
-  end
+  defp format_field_for_client(name, _resource),
+    do: FieldFormatter.format_field_name(name, AshKotlinMultiplatform.output_field_formatter())
 
   defp atom_to_camel_case(atom) do
     atom
     |> Atom.to_string()
-    |> AshIntrospection.Helpers.snake_to_camel_case()
+    |> AshRpc.Case.snake_to_camel_case()
   end
 end

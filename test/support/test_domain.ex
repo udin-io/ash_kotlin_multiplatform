@@ -56,6 +56,10 @@ defmodule AshKotlinMultiplatform.Test.Domain do
         get_by [:id]
       end
 
+      rpc_action :fetch_author_by_checksum, :read do
+        get_by [:sha256_sum]
+      end
+
       # The other half of not-found: a null result rather than an error.
       rpc_action :find_author, :read do
         get_by [:email]
@@ -66,6 +70,12 @@ defmodule AshKotlinMultiplatform.Test.Domain do
     resource AshKotlinMultiplatform.Test.Book do
       rpc_action :list_books, :read
       rpc_action :create_book, :create
+
+      # A lookup by a field of two words, which its client name spells
+      # differently.
+      rpc_action :fetch_book_by_author, :read do
+        get_by [:author_id]
+      end
 
       # A generic action whose argument and return are embedded resources, both
       # reachable only through the action (#84).

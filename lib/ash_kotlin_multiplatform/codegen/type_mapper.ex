@@ -15,7 +15,7 @@ defmodule AshKotlinMultiplatform.Codegen.TypeMapper do
   - Custom type overrides
   """
 
-  alias AshIntrospection.TypeSystem.Introspection
+  alias AshKotlinMultiplatform.Codegen.TypeIntrospection
 
   # Kotlin types with no serializer the compiler can resolve on its own.
   @contextual_types ["kotlinx.datetime.Instant", "Any"]
@@ -167,13 +167,8 @@ defmodule AshKotlinMultiplatform.Codegen.TypeMapper do
   defp map_type(Ash.Type.UUID, _constraints), do: "String"
 
   # A vector belongs on the wire as a JSON array of numbers, never as the packed
-  # binary `%Ash.Vector{}` carries. `AshIntrospection.Rpc.ValueFormatter` expands
-  # it with `Ash.Vector.to_list/1`
-  # (`deps/ash_introspection/lib/ash_introspection/rpc/value_formatter.ex:206`),
-  # but `Rpc.Runner` never calls that formatter, so a vector *response* still
-  # raises `Jason.EncodeError` today — #71. This type already serves a request
-  # payload, because `Ash.Type.Vector.cast_input/2` accepts a list, and it is
-  # what the array decodes into once #71 lands.
+  # binary `%Ash.Vector{}` carries. `Rpc.Runner` sends that array (#71), and
+  # `Ash.Type.Vector.cast_input/2` accepts one back.
   #
   # `Double` and not `Float`, because kotlinx-serialization reads a JSON number
   # into whichever the field declares and `Double` cannot lose a value the
@@ -245,15 +240,9 @@ defmodule AshKotlinMultiplatform.Codegen.TypeMapper do
     AshKotlinMultiplatform.untyped_map_type()
   end
 
-  # Tuple type. `JsonElement` rather than `Any` for the same reason the untyped
-  # map takes it: a positional list of unknown types has no Kotlin element type,
-  # and `Any` compiles but does not decode (#51).
-  defp map_type(Ash.Type.Tuple, constraints) do
-    case Keyword.get(constraints, :fields) do
-      nil -> "List<JsonElement>"
-      _fields -> "List<JsonElement>"
-    end
-  end
+  # An Ash tuple always declares its fields, and the server sends it as an
+  # object keyed by them: `{"x": 1, "y": 2}`.
+  defp map_type(Ash.Type.Tuple, _constraints), do: AshKotlinMultiplatform.untyped_map_type()
 
   # Union type. A resource attribute gets the sealed class generated for it by
   # `AshKotlinMultiplatform.Codegen.ResourceSchemas` — that lookup needs the
@@ -308,56 +297,26 @@ defmodule AshKotlinMultiplatform.Codegen.TypeMapper do
   # Check if it's an embedded resource
   defp map_type(type, constraints) when is_atom(type) do
     cond do
-      Introspection.is_embedded_resource?(type) ->
+      TypeIntrospection.embedded_resource?(type) ->
         get_kotlin_class_name(type)
 
       # Check for NewType
       Ash.Type.NewType.new_type?(type) ->
         {unwrapped_type, unwrapped_constraints} =
-          Introspection.unwrap_new_type(type, constraints, &has_interop_field_names?/1)
+          TypeIntrospection.unwrap_new_type(type, constraints)
 
         do_get_kotlin_type(unwrapped_type, unwrapped_constraints)
 
-      # An Ash type this module has no case for. `JsonElement` carries whatever
-      # the server sent without claiming to know its shape; configure
+      # A type this module has no case for. `JsonElement` carries whatever the
+      # server sent without claiming to know its shape; configure
       # :type_mapping_overrides to name a concrete Kotlin type.
-      Introspection.is_ash_type?(type) ->
-        "JsonElement"
-
       true ->
-        # Module that might be a custom type
         "JsonElement"
     end
   end
 
   # Fallback for non-atom types
   defp map_type(_, _constraints), do: "JsonElement"
-
-  @doc """
-  Checks if a module has interop_field_names/0 callback.
-  """
-  def has_interop_field_names?(nil), do: false
-
-  def has_interop_field_names?(module) when is_atom(module) do
-    Code.ensure_loaded?(module) && function_exported?(module, :interop_field_names, 0)
-  end
-
-  def has_interop_field_names?(_), do: false
-
-  @doc """
-  Gets the interop_field_names as a map, or empty map if not available.
-  """
-  def get_interop_field_names_map(nil), do: %{}
-
-  def get_interop_field_names_map(module) when is_atom(module) do
-    if Code.ensure_loaded?(module) && function_exported?(module, :interop_field_names, 0) do
-      module.interop_field_names() |> Map.new()
-    else
-      %{}
-    end
-  end
-
-  def get_interop_field_names_map(_), do: %{}
 
   @doc """
   The name of the class the generated file declares for a resource: its
@@ -397,12 +356,5 @@ defmodule AshKotlinMultiplatform.Codegen.TypeMapper do
   """
   def is_union_type?(type) do
     type == Ash.Type.Union
-  end
-
-  @doc """
-  Returns the union member types from constraints.
-  """
-  def get_union_types(type, constraints) do
-    Introspection.get_union_types_from_constraints(type, constraints)
   end
 end

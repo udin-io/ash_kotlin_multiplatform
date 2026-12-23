@@ -101,5 +101,23 @@ defmodule AshKotlinMultiplatform.Codegen.ResourceSchemasTest do
       assert result =~ "data class Number"
       assert result =~ ": ContentUnion()"
     end
+
+    test "names a member and its fields as the server sends them" do
+      result =
+        ResourceSchemas.generate_sealed_class(
+          {"ContentUnion",
+           [
+             long_text: [type: Ash.Type.String],
+             side_note: [
+               type: Ash.Type.Map,
+               constraints: [fields: [written_by: [type: Ash.Type.String]]]
+             ]
+           ]}
+        )
+
+      assert result =~ ~s|"longText" -> json.decodeFromJsonElement(LongText.serializer()|
+      assert result =~ ~s|is SideNote -> put("sideNote"|
+      assert result =~ "val writtenBy: String? = null"
+    end
   end
 end

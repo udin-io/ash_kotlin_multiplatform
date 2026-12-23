@@ -18,7 +18,7 @@ defmodule AshKotlinMultiplatform.MixProject do
     [
       app: :ash_kotlin_multiplatform,
       version: @version,
-      elixir: "~> 1.17",
+      elixir: "~> 1.18",
       start_permanent: Mix.env() == :prod,
       elixirc_paths: elixirc_paths(Mix.env()),
       package: package(),
@@ -124,6 +124,11 @@ defmodule AshKotlinMultiplatform.MixProject do
       # line used to carry. Each reason is in CHANGELOG.md under the release that
       # took it.
       {:ash_introspection, "~> 0.7"},
+      # The code generators read each client name from the manifest `ash_rpc`
+      # decorates. 0.3.0 is the floor because 0.2 puts the resource's module name
+      # in the missing-tenant message a client reads, and has no
+      # `show_error_details?` to turn error details off. It needs Elixir 1.18.
+      {:ash_rpc, "~> 0.3.0"},
       # Floors below are security floors, not preferences. A library's floor is
       # what its consumers inherit, so each one is a release that carries every
       # published fix for that package as of 2026-12-23: the one this library is

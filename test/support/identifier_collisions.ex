@@ -174,3 +174,19 @@ defmodule AshKotlinMultiplatform.Test.IdentifierCollisions.ReservedNameDomain do
     end
   end
 end
+
+# Code generation reads the client names from the configured manifest, so each
+# domain a test generates from comes with one.
+defmodule AshKotlinMultiplatform.Test.IdentifierCollisions.ClashManifest do
+  @moduledoc false
+  use AshKotlinMultiplatform.Manifest,
+    otp_app: :ash_kotlin_multiplatform,
+    domains: [AshKotlinMultiplatform.Test.IdentifierCollisions.ClashDomain]
+end
+
+defmodule AshKotlinMultiplatform.Test.IdentifierCollisions.ReservedNameManifest do
+  @moduledoc false
+  use AshKotlinMultiplatform.Manifest,
+    otp_app: :ash_kotlin_multiplatform,
+    domains: [AshKotlinMultiplatform.Test.IdentifierCollisions.ReservedNameDomain]
+end

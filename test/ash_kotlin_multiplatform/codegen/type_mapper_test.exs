@@ -73,9 +73,9 @@ defmodule AshKotlinMultiplatform.Codegen.TypeMapperTest do
       assert TypeMapper.get_kotlin_type(attr) == "Map<String, JsonElement>"
     end
 
-    test "maps Tuple type to a list of JsonElement" do
+    test "maps Tuple type to the object the server sends" do
       attr = %{type: Ash.Type.Tuple, constraints: [], allow_nil?: false}
-      assert TypeMapper.get_kotlin_type(attr) == "List<JsonElement>"
+      assert TypeMapper.get_kotlin_type(attr) == "Map<String, JsonElement>"
     end
 
     test "maps Decimal type to String" do

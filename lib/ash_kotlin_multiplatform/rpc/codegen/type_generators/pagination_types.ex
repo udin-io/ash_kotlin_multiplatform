@@ -8,8 +8,7 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.TypeGenerators.PaginationTypes do
 
   A read that supports pagination answers with two different JSON shapes, and
   which one it sends is decided by the request, not by the action:
-  `AshIntrospection.Rpc.ResultProcessor.process/4` returns a bare list when the
-  request carried no `page`, and a page object (`results`, `hasMore`, `limit`,
+  the server returns a bare list when the request carried no `page`, and a page object (`results`, `hasMore`, `limit`,
   `offset` or the keyset cursors, `count`, `type`) when it did. Ash 3 defaults
   every read to `offset? true, keyset? true, required? false`
   (`Ash.Resource.Info.action(resource, :read).pagination`), so "supports
@@ -24,8 +23,6 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.TypeGenerators.PaginationTypes do
   have decoded the un-paginated call.
   """
 
-  alias AshIntrospection.Codegen.ActionIntrospection
-
   @doc """
   Generates `AshPage<T>` and its serializer.
 
@@ -33,8 +30,7 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.TypeGenerators.PaginationTypes do
 
   Every field but `results` is nullable or defaulted, because the server omits
   or nulls them freely — `count` is `null` unless the request asked for it, and
-  the keyset cursors are `null` on an empty page
-  (`AshIntrospection.Rpc.ResultProcessor.process/4`). The `type` discriminator
+  the keyset cursors are `null` on an empty page. The `type` discriminator
   the server sends (`"offset"` or `"keyset"`) is deliberately not a field: it
   says which pagination Ash applied, which the caller can already tell from
   which cursors came back.
@@ -138,19 +134,5 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.TypeGenerators.PaginationTypes do
         val count: Boolean = false
     )
     """
-  end
-
-  @doc """
-  Checks if an action supports any form of pagination.
-  """
-  def action_supports_pagination?(action) do
-    ActionIntrospection.action_supports_pagination?(action)
-  end
-
-  @doc """
-  Checks if an action requires pagination (not optional).
-  """
-  def action_requires_pagination?(action) do
-    ActionIntrospection.action_requires_pagination?(action)
   end
 end

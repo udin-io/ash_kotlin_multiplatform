@@ -16,7 +16,7 @@ defmodule AshKotlinMultiplatform.Swift.Codegen do
   alias AshKotlinMultiplatform.Manifest
   alias AshKotlinMultiplatform.Swift.TypeMapper
   alias AshKotlinMultiplatform.Rpc.Codegen.RpcConfigCollector
-  alias AshIntrospection.Helpers
+  alias AshRpc.Case
 
   @doc """
   Generates Swift code for the given OTP application.
@@ -339,7 +339,7 @@ defmodule AshKotlinMultiplatform.Swift.Codegen do
   defp format_enum_case(string) do
     string
     |> String.replace("-", "_")
-    |> Helpers.snake_to_camel_case()
+    |> Case.snake_to_camel_case()
   end
 
   defp make_nullable(swift_type) do
@@ -381,7 +381,7 @@ defmodule AshKotlinMultiplatform.Swift.Codegen do
     if Enum.empty?(arguments) do
       nil
     else
-      type_name = "#{Helpers.snake_to_pascal_case(action_name)}Input"
+      type_name = "#{Case.snake_to_pascal_case(action_name)}Input"
 
       fields =
         arguments
@@ -518,7 +518,7 @@ defmodule AshKotlinMultiplatform.Swift.Codegen do
   end
 
   defp generate_rpc_function(resource, rpc_action, action_info) do
-    function_name = Helpers.snake_to_camel_case(rpc_action.name)
+    function_name = Case.snake_to_camel_case(rpc_action.name)
     resource_type = get_swift_type_name(resource)
     action_type = action_info.type
 
@@ -575,7 +575,7 @@ defmodule AshKotlinMultiplatform.Swift.Codegen do
 
   defp generate_create_function(function_name, resource_type, rpc_action, action_info) do
     action_name = Atom.to_string(rpc_action.name)
-    input_type_name = "#{Helpers.snake_to_pascal_case(rpc_action.name)}Input"
+    input_type_name = "#{Case.snake_to_pascal_case(rpc_action.name)}Input"
 
     has_args = action_info.arguments && length(action_info.arguments) > 0
 
@@ -604,7 +604,7 @@ defmodule AshKotlinMultiplatform.Swift.Codegen do
 
   defp generate_update_function(function_name, resource_type, rpc_action, action_info) do
     action_name = Atom.to_string(rpc_action.name)
-    input_type_name = "#{Helpers.snake_to_pascal_case(rpc_action.name)}Input"
+    input_type_name = "#{Case.snake_to_pascal_case(rpc_action.name)}Input"
 
     has_args = action_info.arguments && length(action_info.arguments) > 0
 
@@ -662,7 +662,7 @@ defmodule AshKotlinMultiplatform.Swift.Codegen do
   defp generate_generic_action_function(function_name, resource_type, rpc_action, action_info) do
     action_name = Atom.to_string(rpc_action.name)
     has_args = action_info.arguments && length(action_info.arguments) > 0
-    input_type_name = "#{Helpers.snake_to_pascal_case(rpc_action.name)}Input"
+    input_type_name = "#{Case.snake_to_pascal_case(rpc_action.name)}Input"
 
     if has_args do
       """
@@ -711,12 +711,12 @@ defmodule AshKotlinMultiplatform.Swift.Codegen do
   defp format_field_name(name) do
     name
     |> Atom.to_string()
-    |> Helpers.snake_to_camel_case()
+    |> Case.snake_to_camel_case()
   end
 
   defp generate_enum_name(attr_name) do
     attr_name
     |> Atom.to_string()
-    |> Helpers.snake_to_pascal_case()
+    |> Case.snake_to_pascal_case()
   end
 end

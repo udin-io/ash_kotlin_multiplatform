@@ -20,19 +20,20 @@ defmodule AshKotlinMultiplatform.Codegen.IdentifierCollisionsTest do
   alias AshKotlinMultiplatform.Rpc.Codegen.KotlinStatic
   alias AshKotlinMultiplatform.Test
 
-  defp with_ash_domains(domains, fun) do
-    previous = Application.get_env(:ash_kotlin_multiplatform, :ash_domains)
-    Application.put_env(:ash_kotlin_multiplatform, :ash_domains, domains)
+  defp with_ash_domains(domains, manifest \\ Test.Manifest, fun) do
+    env = [ash_domains: domains, manifest: manifest]
+    previous = Keyword.new(env, fn {key, _} -> {key, get_env(key)} end)
+    Enum.each(env, &put_env/1)
 
     try do
       fun.()
     after
-      case previous do
-        nil -> Application.delete_env(:ash_kotlin_multiplatform, :ash_domains)
-        value -> Application.put_env(:ash_kotlin_multiplatform, :ash_domains, value)
-      end
+      Enum.each(previous, &put_env/1)
     end
   end
+
+  defp get_env(key), do: Application.fetch_env!(:ash_kotlin_multiplatform, key)
+  defp put_env({key, value}), do: Application.put_env(:ash_kotlin_multiplatform, key, value)
 
   defp generated_file(domains) do
     with_ash_domains(domains, fn ->
@@ -121,9 +122,11 @@ defmodule AshKotlinMultiplatform.Codegen.IdentifierCollisionsTest do
   describe "Declarations.check/1 is wired into generate_kotlin_code/2" do
     test "a real name clash stops codegen and names both sources" do
       result =
-        with_ash_domains([Test.IdentifierCollisions.ClashDomain], fn ->
-          Codegen.generate_kotlin_code(:ash_kotlin_multiplatform)
-        end)
+        with_ash_domains(
+          [Test.IdentifierCollisions.ClashDomain],
+          Test.IdentifierCollisions.ClashManifest,
+          fn -> Codegen.generate_kotlin_code(:ash_kotlin_multiplatform) end
+        )
 
       assert {:error, message} = result
       assert message =~ "WidgetStatus"
@@ -133,12 +136,28 @@ defmodule AshKotlinMultiplatform.Codegen.IdentifierCollisionsTest do
     end
   end
 
+  describe "a manifest built from other domains" do
+    test "stops codegen, naming the manifest and the action it lacks" do
+      message =
+        assert_raise(ArgumentError, fn ->
+          with_ash_domains([Test.IdentifierCollisions.ClashDomain], fn ->
+            Codegen.generate_kotlin_code(:ash_kotlin_multiplatform)
+          end)
+        end).message
+
+      assert message =~ "AshKotlinMultiplatform.Test.Manifest does not hold the action"
+      assert message =~ ":read of AshKotlinMultiplatform.Test.IdentifierCollisions.ClashOne"
+    end
+  end
+
   describe "row 19 — a resource shadowing a star-imported name" do
     test "a resource typed Json stops codegen, naming the star import it shadows" do
       result =
-        with_ash_domains([Test.IdentifierCollisions.ReservedNameDomain], fn ->
-          Codegen.generate_kotlin_code(:ash_kotlin_multiplatform)
-        end)
+        with_ash_domains(
+          [Test.IdentifierCollisions.ReservedNameDomain],
+          Test.IdentifierCollisions.ReservedNameManifest,
+          fn -> Codegen.generate_kotlin_code(:ash_kotlin_multiplatform) end
+        )
 
       assert {:error, message} = result
       assert message =~ "Json"

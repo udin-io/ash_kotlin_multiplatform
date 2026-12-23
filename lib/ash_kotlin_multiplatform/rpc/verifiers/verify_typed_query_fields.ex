@@ -15,7 +15,7 @@ defmodule AshKotlinMultiplatform.Rpc.Verifiers.VerifyTypedQueryFields do
 
     * a `field?: false` calculation got a typed, `@SerialName`-annotated
       Kotlin field that always decodes to `null` — the calculation's value
-      never reaches the struct `AshIntrospection.Rpc.FieldExtractor` reads;
+      never reaches the struct the server reads its answer from;
     * a private attribute or relationship got a real Kotlin field, and the
       server's field selector then refuses it at request time with
       `unknown_field`;

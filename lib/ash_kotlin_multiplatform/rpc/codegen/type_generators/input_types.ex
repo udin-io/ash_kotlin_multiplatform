@@ -10,8 +10,8 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.TypeGenerators.InputTypes do
   with proper type mapping and serialization annotations.
   """
 
-  alias AshKotlinMultiplatform.Codegen.TypeMapper
-  alias AshIntrospection.Helpers
+  alias AshKotlinMultiplatform.Codegen.{ClientNames, TypeMapper}
+  alias AshRpc.Case
 
   @doc """
   Generates input types for all RPC actions in the given domain configuration.
@@ -36,14 +36,15 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.TypeGenerators.InputTypes do
     action = Ash.Resource.Info.action(resource, action_name)
 
     if action do
-      input_class_name = "#{Helpers.snake_to_pascal_case(rpc_name)}Input"
+      input_class_name = "#{Case.snake_to_pascal_case(rpc_name)}Input"
 
       # Get all inputs: arguments + accepted attributes
       all_inputs = get_all_inputs(resource, action)
+      client_names = ClientNames.inputs(resource, action.name)
 
       fields =
         all_inputs
-        |> Enum.map(fn input -> generate_input_field(input, action, resource) end)
+        |> Enum.map(fn input -> generate_input_field(input, action, client_names) end)
         |> Enum.join(",\n    ")
 
       if fields == "" do
@@ -59,7 +60,7 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.TypeGenerators.InputTypes do
       end
     else
       # Fallback for missing action
-      input_class_name = "#{Helpers.snake_to_pascal_case(rpc_name)}Input"
+      input_class_name = "#{Case.snake_to_pascal_case(rpc_name)}Input"
 
       "@Serializable\nclass #{input_class_name}"
     end
@@ -84,25 +85,17 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.TypeGenerators.InputTypes do
   end
 
   # Generate field for an input (either argument or attribute)
-  defp generate_input_field({:argument, argument}, action, resource) do
-    generate_argument_field(argument, action, resource)
+  defp generate_input_field({:argument, argument}, _action, client_names) do
+    generate_argument_field(argument, client_names)
   end
 
-  defp generate_input_field({:attribute, attribute}, action, resource) do
-    generate_attribute_field(attribute, action, resource)
+  defp generate_input_field({:attribute, attribute}, action, client_names) do
+    generate_attribute_field(attribute, action, client_names)
   end
 
-  defp generate_argument_field(argument, action, resource) do
+  defp generate_argument_field(argument, client_names) do
     kotlin_type = get_argument_kotlin_type(argument)
-
-    wire_name =
-      AshKotlinMultiplatform.Resource.Info.client_argument_name(
-        resource,
-        action.name,
-        argument.name
-      )
-
-    {serial_name, field_name} = property_declaration(wire_name)
+    {serial_name, field_name} = ClientNames.property(client_names[argument.name])
 
     # Handle default values
     {type_with_nullability, default} =
@@ -120,9 +113,9 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.TypeGenerators.InputTypes do
     "#{serial_name}val #{field_name}: #{TypeMapper.annotate_contextual_types(type_with_nullability)}#{default}"
   end
 
-  defp generate_attribute_field(attribute, action, resource) do
+  defp generate_attribute_field(attribute, action, client_names) do
     kotlin_type = get_attribute_kotlin_type(attribute)
-    {serial_name, field_name} = input_property_name(resource, attribute.name)
+    {serial_name, field_name} = ClientNames.property(client_names[attribute.name])
 
     # Determine if this attribute is required or optional for this action
     is_optional = is_attribute_optional?(attribute, action)
@@ -192,47 +185,6 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.TypeGenerators.InputTypes do
   defp get_attribute_kotlin_type(attribute) do
     # Attributes already have the structure TypeMapper expects
     TypeMapper.get_kotlin_type(attribute, nullable: false)
-  end
-
-  # The Kotlin property declaration for one accepted attribute:
-  # `{annotation, property_name}`.
-  #
-  # Only a `field_names` override changes anything here. Without one an input
-  # field keeps the attribute's own name on the wire — `starts_on`, not
-  # `startsOn` — which is what `Runner`'s input parser has always accepted and
-  # what the round-trip gate's `inputEncoding` check pins by decoding a literal
-  # and re-encoding it unchanged. #71 touches the response contract, not this
-  # one, so this stays as it was.
-  #
-  # With an override the override is the wire key, because the server resolves
-  # it too: `Runner`'s input parser consults `field_names` before the generic
-  # camelCase parser, so a client sending `address_line_1` and one sending
-  # `addressLine1` must not both be generated for the same field.
-  #
-  # Arguments take their wire name from `argument_names` instead, through
-  # `Resource.Info.client_argument_name/3`, and share the declaration below.
-  defp input_property_name(resource, field_name) do
-    resource |> input_wire_name(field_name) |> property_declaration()
-  end
-
-  defp property_declaration(wire_name) do
-    property = Helpers.snake_to_camel_case(wire_name)
-
-    if wire_name == property do
-      {"", property}
-    else
-      {"@SerialName(\"#{wire_name}\")\n    ", property}
-    end
-  end
-
-  defp input_wire_name(resource, field_name) do
-    case Keyword.get(
-           AshKotlinMultiplatform.Resource.Info.kotlin_multiplatform_field_names(resource),
-           field_name
-         ) do
-      nil -> Atom.to_string(field_name)
-      override -> to_string(override)
-    end
   end
 
   defp format_default_value(default, _type) when is_binary(default), do: "\"#{default}\""

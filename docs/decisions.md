@@ -128,7 +128,7 @@ server sent as binary, and `awaitBinary()` returns null for a JSON one;
 ## 2026-09-10 — `JsonElement` for every untyped shape, not an `Any` serializer
 
 Untyped maps, keywords, tuples, unions and unmapped Ash types now reach
-Kotlin as `JsonElement` (`Map<String, JsonElement>`, `List<JsonElement>`).
+Kotlin as `JsonElement` (`Map<String, JsonElement>` for the first three).
 This replaces the 2026-09-09 decision to annotate them `@Contextual Any`,
 which bought the compile and nothing else: #51 measured a populated untyped
 map still throwing `SerializationException: Serializer for class 'Any' is
@@ -365,8 +365,7 @@ generator ignored it. They agreed by doing nothing, so fixing either side
 alone would have sent `addressLine1` to a class declaring `address_line_1` —
 the #24 and #51 shape, code that compiles and decodes `null`. Both moved
 together, and `Resource.Info.client_field_name/3` is the one function both
-ask. Input keys are untouched except under an override: the request contract
-was snake_case and stays so.
+ask. The request side followed in #151: see the last entry.
 
 Not fixed, and named here so it is not rediscovered: `Runner` parses `input`
 before it knows any field's type, so nested keys inside an untyped map are
@@ -675,13 +674,9 @@ argument stays on the public entry points.
 
 ## 2026-09-26 — `argument_names` is resolved in `Resource.Info`, like `field_names`
 
-`Resource.Info.client_argument_name/3` gives the wire name of an argument, and
-`original_argument_name/3` maps it back. `InputTypes` and `Rpc.KeyNames` both
-call them, so the generated client and the server read one answer (#23).
-
-The override is the wire name, used verbatim. Without one the raw argument
-name stays the wire name, as it always has for input: `pen_name`, not
-`penName`.
+`Resource.Info.original_argument_name/3` maps an override back to its argument
+for `Rpc.KeyNames` (#23). The override is the wire name, used verbatim. Without
+one the wire name is the formatted one, `penName`, since #151.
 
 The server accepts both names of a renamed argument, so a client built before
 the rename keeps working. When a request carries both, the override's value
@@ -942,3 +937,21 @@ classes once. A resource typed `Json`, `HttpClient`, `Serializable`,
 a de facto conflict before this ticket, just one that failed silently or
 late — now fails codegen instead of shipping broken Kotlin.
 
+## 2026-12-23 — The generated client's names come from the manifest
+
+A generated input used to send `starts_on` while the response carried
+`startsOn`. The old server turned any spelling back into a field name, so the
+difference cost nothing. `ash_rpc` matches a name exactly, and answers
+`starts_on` with an unknown-field error. The generators now read every name
+from the manifest `ash_rpc` decorated, which is the one it matches against.
+
+`ash_rpc` also refuses a request without `fields`, where the old server chose
+for the client. A config's `fields` therefore starts as the list the old server
+chose: the public attributes. Relationships stay out, because loading one costs
+a query the app did not ask for.
+
+We considered leaving the default empty and making the app choose. Every
+existing call without `fields` would then fail, so we did not.
+
+Cost: a new public attribute reaches an app only after it generates its client
+again. An app that wants a small response has to say so.
