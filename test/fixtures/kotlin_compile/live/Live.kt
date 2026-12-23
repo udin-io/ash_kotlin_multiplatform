@@ -19,7 +19,12 @@ import io.ktor.serialization.kotlinx.json.json
 import java.util.UUID
 import kotlin.system.exitProcess
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.*
 
@@ -104,6 +109,7 @@ fun main(): Unit = runBlocking {
 
     noteChecks("web") { token -> WebNotes(web, token) }
     noteChecks("channel") { token -> ChannelNotes(joined(sockets, token)) }
+    joinChecks(sockets)
     channelChecks(joined(sockets, "writer:${UUID.randomUUID()}"))
 
     if (failures > 0) println("$failures live check(s) failed")
@@ -247,6 +253,31 @@ private suspend fun noteChecks(over: String, login: suspend (token: String) -> N
     }
 }
 
+private suspend fun joinChecks(client: HttpClient) {
+    val url = System.getProperty("ashRpcUrl").replaceFirst("http", "ws") + "/socket/websocket"
+    val socket = PhoenixSocket(client, url, mapOf("token" to "writer:${UUID.randomUUID()}"))
+    socket.connect()
+
+    verify("channel join parameters arrive as they are") {
+        val params = mapOf("tags" to listOf("a", 1), "device" to mapOf("os" to "android"))
+        val sent = buildJsonObject {
+            put("tags", buildJsonArray { add("a"); add(1) })
+            put("device", buildJsonObject { put("os", "android") })
+        }
+        expect("reply", AshRpcChannel(socket, "rpc:params", params).join().await().second, sent)
+        "params=$sent"
+    }
+
+    verify("channel a join that answers late still joins") {
+        val channel = AshRpcChannel(socket, "rpc:slow")
+        expect("first", channel.join(timeout = 50L).await().first, PushStatus.TIMEOUT)
+
+        withTimeout(5_000) { while (!channel.isJoined()) delay(20) }
+        listNotes(channel, ListNotesConfig("")).value()
+        "joined=${channel.isJoined()}"
+    }
+}
+
 private suspend fun channelChecks(channel: AshRpcChannel) {
     val titles = suspend {
         listNotes(channel, ListNotesConfig("", listOf("title"), sort = "title")).value().results.map { it.title }
@@ -278,6 +309,16 @@ private suspend fun channelChecks(channel: AshRpcChannel) {
         expect("each has an id", answers.mapNotNull { it.errorId }.distinct().size, 4)
         expect("still answers", titles(), listOf("Named", "Typed"))
         "${answers.map { it.type }}"
+    }
+
+    verify("channel many requests at once each get their own answer") {
+        val answers = withContext(Dispatchers.Default) {
+            (1..500).map { n ->
+                async { validateCreateNote(channel, CreateNoteValidationConfig("", CreateNoteInput(if (n % 2 == 0) "x" else ""))).valid }
+            }.awaitAll()
+        }
+        expect("answers", answers, (1..500).map { it % 2 == 0 })
+        "answers=${answers.size}"
     }
 
     verify("channel a request with no reply times out") {

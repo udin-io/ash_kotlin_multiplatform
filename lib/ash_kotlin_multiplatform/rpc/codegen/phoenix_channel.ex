@@ -455,11 +455,17 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.PhoenixChannel do
 
         /** The reply, whichever form it took. */
         suspend fun awaitPayload(): Pair<PushStatus, ChannelPayload?> {
-            return kotlinx.coroutines.withTimeoutOrNull(timeout) {
-                responded.await()
-            } ?: run {
-                triggerTimeout()
-                Pair(PushStatus.TIMEOUT, null)
+            try {
+                return kotlinx.coroutines.withTimeoutOrNull(timeout) {
+                    responded.await()
+                } ?: run {
+                    triggerTimeout()
+                    Pair(PushStatus.TIMEOUT, null)
+                }
+            } finally {
+                // Nobody waits for the reply now. A join is the exception: its late
+                // reply still says that the channel is joined.
+                if (event != "phx_join") getRef()?.let { channel.getSocket().removePush(it) }
             }
         }
 
@@ -509,10 +515,14 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.PhoenixChannel do
     ) {
         private var state: SocketState = SocketState.CLOSED
         private var session: io.ktor.client.plugins.websocket.DefaultClientWebSocketSession? = null
-        private var refCounter = 0
         private var reconnectAttempts = 0
         private val channels = mutableMapOf<String, PhoenixChannel>()
-        private val pendingPushes = mutableMapOf<String, Push>()
+
+        // Shared by every coroutine that sends and by the one that receives, on any
+        // thread, so each change is one atomic update.
+        private val refCounter = kotlinx.coroutines.flow.MutableStateFlow(0)
+        private val pendingPushes = kotlinx.coroutines.flow.MutableStateFlow<Map<String, Push>>(emptyMap())
+
         private var heartbeatJob: kotlinx.coroutines.Job? = null
         private var receiveJob: kotlinx.coroutines.Job? = null
         private var onOpenCallbacks = mutableListOf<() -> Unit>()
@@ -522,7 +532,7 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.PhoenixChannel do
         private var onBinaryMessageCallbacks = mutableListOf<(PhoenixBinaryMessage) -> Unit>()
         private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO + kotlinx.coroutines.SupervisorJob())
 
-        fun generateRef(): String = (++refCounter).toString()
+        fun generateRef(): String = refCounter.updateAndGet { it + 1 }.toString()
 
         fun onOpen(callback: () -> Unit): PhoenixSocket {
             onOpenCallbacks.add(callback)
@@ -604,11 +614,11 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.PhoenixChannel do
         }
 
         internal fun registerPush(push: Push) {
-            push.getRef()?.let { pendingPushes[it] = push }
+            push.getRef()?.let { ref -> pendingPushes.update { it + (ref to push) } }
         }
 
         internal fun removePush(ref: String) {
-            pendingPushes.remove(ref)
+            pendingPushes.update { it - ref }
         }
 
         // `vsn` selects the server's serializer, and Phoenix defaults an absent
@@ -686,7 +696,7 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.PhoenixChannel do
 
             // Handle push responses
             message.ref?.let { ref ->
-                pendingPushes[ref]?.let { push ->
+                pendingPushes.value[ref]?.let { push ->
                     when (message.event) {
                         "phx_reply" -> {
                             val payload = message.payload
@@ -695,11 +705,11 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.PhoenixChannel do
                                 val response = payload["response"] ?: JsonObject(emptyMap())
                                 push.trigger(status, response)
                             }
-                            pendingPushes.remove(ref)
+                            removePush(ref)
                         }
                         "phx_error" -> {
                             push.trigger("error", message.payload)
-                            pendingPushes.remove(ref)
+                            removePush(ref)
                         }
                     }
                 }
@@ -716,9 +726,9 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.PhoenixChannel do
             // is in the frame header, not in a JSON body, so there is nothing
             // to parse out of the payload.
             message.ref?.let { ref ->
-                pendingPushes[ref]?.let { push ->
+                pendingPushes.value[ref]?.let { push ->
                     push.triggerBinary(message.status ?: "error", message.payload)
-                    pendingPushes.remove(ref)
+                    removePush(ref)
                     return
                 }
             }
@@ -767,7 +777,6 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.PhoenixChannel do
         private var joinPush: Push? = null
         private val bindings = mutableMapOf<String, MutableList<(JsonElement) -> Unit>>()
         private val binaryBindings = mutableMapOf<String, MutableList<(ByteArray) -> Unit>>()
-        private val pendingPushes = mutableListOf<Push>()
         fun channelState(): ChannelState = state
 
         fun isJoined(): Boolean = state == ChannelState.JOINED

@@ -100,6 +100,8 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.KotlinStatic do
         import io.ktor.client.plugins.websocket.*
         import io.ktor.websocket.*
         import kotlinx.coroutines.*
+        import kotlinx.coroutines.flow.update
+        import kotlinx.coroutines.flow.updateAndGet
         """
       else
         ""

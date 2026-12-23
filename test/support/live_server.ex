@@ -65,7 +65,12 @@ defmodule AshKotlinMultiplatform.Test.LiveServer do
     use AshKotlinMultiplatform.Phoenix.Channel, otp_app: :ash_kotlin_multiplatform
 
     @impl true
-    def join("rpc:" <> _, _payload, socket), do: {:ok, socket}
+    def join("rpc:slow", _payload, socket) do
+      Process.sleep(500)
+      {:ok, socket}
+    end
+
+    def join("rpc:" <> _, payload, socket), do: {:ok, payload, socket}
 
     # An app's own events: raw bytes both ways, and events the server starts.
     @impl true
