@@ -7,9 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-24
+
 **Generate the Kotlin again, and ship the server and the app together.** An app
 built with an older version cannot talk to this server: the server matches every
-name exactly, and answers in a different shape.
+name exactly, and answers in a different shape. The README's "From 0.3 to 0.4"
+lists what to change.
+
+An app that ships the generated Swift, or that also uses `ash_typescript` 0.20.1,
+stays on 0.3.0 for now.
+
+### Added
+
+- **Every action works over a Phoenix channel (#153, closes #35).**
+  `createNote(channel, config)` takes the config of `createNote(client, config)`
+  and returns the same type. Before, a channel could not update or delete a
+  record, or filter, sort or page a list.
+- `use AshKotlinMultiplatform.Phoenix.Channel, otp_app: :my_app` answers those
+  requests on the server (#153). It refuses a request when nobody is logged in,
+  takes the user and the tenant from the socket only, and keeps the channel
+  running when an action raises, exits or returns what cannot be encoded.
 
 ### Changed
 
@@ -67,6 +84,11 @@ name exactly, and answers in a different shape.
 - A type that only a private relationship reaches gets no generated class
   (#152). No request could return it.
 
+### Deprecated
+
+- `AshRpcChannel.call` (#153). Call the action's own function. It goes away in
+  0.5.0.
+
 ### Removed
 
 - The `input_field_formatter` setting (#152). `output_field_formatter` names both
@@ -85,6 +107,12 @@ name exactly, and answers in a different shape.
 
 ### Fixed
 
+- A list or a map in the input of `AshRpcChannel.call`, or in a channel's join
+  parameters, arrives as a list or a map (#153). It arrived as text.
+- Requests sent at the same time over one `PhoenixSocket` each get their own answer
+  (#153). Two could share a number, and one of them then timed out.
+- `PhoenixSocket` escapes its parameters in the URL (#153), so a token may hold
+  `&`, `+` or a space.
 - A key in a free-form map is stored as the app sent it: `createdBy` stays
   `createdBy` (#76). It was stored as `created_by`.
 - A `getBy` read works when `output_field_formatter` is `:snake_case` or
@@ -768,7 +796,8 @@ the generated Phoenix channel client's protocol all change. Read
 - Requires Spark 2.0+
 - Requires Elixir 1.15+
 
-[Unreleased]: https://github.com/udin-io/ash_kotlin_multiplatform/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/udin-io/ash_kotlin_multiplatform/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/udin-io/ash_kotlin_multiplatform/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/udin-io/ash_kotlin_multiplatform/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/udin-io/ash_kotlin_multiplatform/compare/v0.1.3...v0.2.0
 [0.1.3]: https://github.com/udin-io/ash_kotlin_multiplatform/compare/v0.1.2...v0.1.3

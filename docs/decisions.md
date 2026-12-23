@@ -648,3 +648,26 @@ in, and the generated `AshRpcError.message` fills them, so an app can still show
 it as it is.
 
 Cost: every error type and text changed once more in 0.4.0.
+
+## 2026-12-24 — A channel function has the name and the config of the web one
+
+`createNote(channel, config)` and `createNote(client, config)` are one name with
+two first parameters (#153). An app switches by passing the other, and learns one
+shape. We considered `createNoteChannel`, as `ash_typescript` names it. TypeScript
+has no overloads and Kotlin does.
+
+`AshRpcChannel.call`, which took the action name as text, stays for one release and
+is marked deprecated.
+
+Cost: a config's `headers` have no effect over a channel, and only the
+documentation says so.
+
+## 2026-12-24 — We ship our own channel module, not `AshRpc.Channel`
+
+`AshRpc.Channel` lets the request's `tenant` replace the socket's, has no login
+check, and stops the channel when a result cannot be encoded.
+`AshKotlinMultiplatform.Phoenix.Channel` calls `Rpc.Runner`, as the controller
+does, so a request gets one answer whichever way it arrives (#153).
+
+Cost: each response is encoded twice. Phoenix encodes a reply after our code
+returns, so trying first is the only way to answer `result_unavailable`.

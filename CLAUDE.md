@@ -110,11 +110,13 @@ either side:
   The table in [`docs/architecture.md`](docs/architecture.md) has all four
   layouts.
 
-### `Rpc.Codegen.PhoenixChannel` is static
+### A request has one payload function, and two functions send it
 
-It takes no resource and no action, so the same Kotlin is emitted for every
-application (#35). Do not reach for the `{resource, action, rpc_action}`
-tuples inside it; they are not passed in.
+`HttpRenderer` renders `createNotePayload(config)`, and both `createNote(client, …)`
+and `createNote(channel, …)` call it (#153). Change what a request holds in
+`PayloadBuilder`, never in a renderer. `Rpc.Codegen.PhoenixChannel` is the part
+that is the same for every application; an action's own code goes in
+`ChannelRenderer`.
 
 ### There is one `Json` in the generated file, and it is `ashRpcJson`
 

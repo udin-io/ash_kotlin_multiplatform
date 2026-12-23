@@ -88,16 +88,23 @@ the Swift one, unobserved.
 *Do:* decide #31 — finish it with a compile gate of its own, or delete it.
 Half a generator that nobody compiles is worse than neither.
 
-### The channel client is static
+### One app cannot install this library and `ash_typescript`
 
-`Rpc.Codegen.PhoenixChannel` takes no resource and no action; the same text
-is emitted for every application. It cannot express a per-action payload, a
-typed event, or anything the DSL knows (#35).
+`ash_typescript` 0.20.1 needs `ash_rpc` `~> 0.2.0`, and we need `~> 0.3.0`. An app
+that uses both stays on our 0.3.0.
 
-*Watch:* every channel feature request lands as a change to one hardcoded
-string.
-*Do:* if channel use grows past `AshRpcChannel.call/5`, drive it from the
-same `{resource, action, rpc_action}` tuples the HTTP renderer uses.
+*Watch:* the requirements of each new `ash_typescript` release.
+*Do:* take the warning out of the README and the changelog once it accepts 0.3.
+
+### The generated client does not join a channel again after it reconnects
+
+`PhoenixSocket` opens a new connection when it loses one, and the server then knows
+no channel on it. The client still believes it is joined, so every request gets an
+error until the app leaves the channel and joins it again (#155).
+
+*Watch:* an app that reports errors after the phone changes networks.
+*Do:* join each joined channel again on reconnect, as Phoenix's own JavaScript
+client does.
 
 ### The client owns a wire format it does not share with the server
 

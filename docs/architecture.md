@@ -25,13 +25,13 @@ C4Context
 
     System(akm, "ash_kotlin_multiplatform", "Reads Ash resources; writes a Kotlin and a Swift client; serves the RPC requests that client makes")
 
-    System_Ext(host, "Host Phoenix app", "Owns the Ash domain, the router, the endpoint and any channel modules")
+    System_Ext(host, "Host Phoenix app", "Owns the Ash domain, the router, the endpoint, the socket and the channel")
     System_Ext(ash, "Ash + ash_rpc", "Resource introspection; ash_rpc parses, runs and answers each request")
     System_Ext(app, "Android / iOS app", "Ktor or URLSession over HTTP and WebSocket")
 
     Rel(dev, akm, "mix ash_kotlin_multiplatform.codegen")
     Rel(akm, ash, "Ash.Info.domains/1, Spark DSL introspection")
-    Rel(akm, host, "Extensions on domains and resources; a controller to forward to")
+    Rel(akm, host, "Extensions on domains and resources; a controller and a channel module to use")
     Rel(mobile, app, "Builds against the generated client")
     Rel(app, host, "POST /rpc/run, WebSocket /socket")
     Rel(host, akm, "Phoenix.Controller delegation")
@@ -52,7 +52,7 @@ C4Container
         Container(sgen, "Swift generator", "Elixir", "AshKotlinMultiplatform.Swift.Codegen; a partial parallel of the Kotlin one")
         Container(dsl, "DSL extensions", "Spark", "AshKotlinMultiplatform.Resource on resources, .Rpc on domains, plus four verifiers")
         Container(man, "Manifest module", "Spark DSL", "AshKotlinMultiplatform.Manifest; the consumer declares one. Two transformers build, decorate and persist one Ash.Info.Manifest at compile time")
-        Container(serve, "RPC server half", "Elixir", "Phoenix.Controller, Rpc.Runner, Rpc.Profile")
+        Container(serve, "RPC server half", "Elixir", "Phoenix.Controller, Phoenix.Channel, Rpc.Runner, Rpc.Profile")
     }
 
     Container_Ext(gate, "Kotlin compile and round-trip gate", "Gradle + Kotlin 2.4.20", "test/fixtures/kotlin_compile; compiles the emitted Kotlin in CI, decodes real Runner responses with it, then calls a running server with it")
@@ -112,9 +112,9 @@ flowchart TD
     emb --> schemas
     tuples --> types["TypeGenerators.*<br/>InputTypes, MetadataTypes,<br/>PaginationTypes (AshPage&lt;T&gt;)"]
     tuples --> filters["Codegen.FilterTypes<br/>Codegen.TypedQueries"]
-    tuples --> fns["FunctionGenerators.HttpRenderer<br/>+ FunctionCore, ConfigBuilder,<br/>PayloadBuilder"]
+    tuples --> fns["FunctionGenerators.HttpRenderer,<br/>ChannelRenderer<br/>+ FunctionCore, ConfigBuilder,<br/>PayloadBuilder"]
     pub -->|"emitted"| fns
-    tuples --> chan["Rpc.Codegen.PhoenixChannel<br/>PhoenixSerializer, PhoenixSocket,<br/>PhoenixChannel, AshRpcChannel"]
+    cg --> chan["Rpc.Codegen.PhoenixChannel<br/>PhoenixSerializer, PhoenixSocket,<br/>PhoenixChannel, AshRpcChannel"]
 
     schemas --> tm["Codegen.TypeMapper"]
     types --> tm
@@ -233,24 +233,24 @@ It also refuses `get_by`, `get?`, `not_found_error?`, `enable_filter?` and
 "Read actions only", and nothing downstream reads any of them on a create,
 update, destroy or generic action, so a value set there did nothing.
 
-Two things about `PhoenixChannel` that the box does not show. It is
-**static**: it takes no resource and no action, so the same text is emitted
-for every application, which is issue #35. And it is the only generated code
-that owns a wire format of its own rather than delegating to
-kotlinx.serialization — see the decision on the v2 serializer.
+An action has one payload function, `createNotePayload(config)`. The web function
+from `HttpRenderer` and the channel function from `ChannelRenderer` both call it,
+so the two send the same request. `PhoenixChannel` holds what is the same for
+every application: the socket, the channel and `AshRpcChannel`. It is the only
+generated code that owns a wire format of its own rather than delegating to
+kotlinx.serialization; see the decision on the v2 serializer.
 
 ## 4. Component: the request path
 
-The generated Kotlin has two ways to reach an Ash action, and they converge.
-The channel leg is only half in this repository: the library generates the
-client but ships no `Phoenix.Channel` module, so the host writes the
-`handle_in` that calls `Rpc.Runner`.
+The generated Kotlin has two ways to reach an Ash action, and they meet in
+`Rpc.Runner`. The host mounts both: a controller and a channel, each with one
+`use`.
 
 ```mermaid
 sequenceDiagram
     participant App as Android app
     participant Ctl as Phoenix.Controller
-    participant Ch as Host channel module
+    participant Ch as Phoenix.Channel
     participant Run as Rpc.Runner
     participant Rpc as AshRpc
     participant Man as Manifest module
@@ -277,15 +277,19 @@ sequenceDiagram
     Ctl->>Ctl: encode; result_unavailable when the encoder refuses it
     Ctl-->>App: JSON
 
-    Note over App,Ch: The channel leg. The host owns the channel module.
-    App->>Ch: push "rpc"
-    Ch->>Run: run_action/3
+    Note over App,Ch: The channel leg
+    App->>Ch: push "rpc" {action, input, fields, getBy}
+    alt nobody is on the socket and require_auth is on
+        Ch-->>App: unauthorized, the action does not run
+    end
+    Ch->>Run: run_action/3, the actor and tenant from the socket
     Run-->>Ch: response map
+    Ch->>Ch: encode; result_unavailable when the encoder refuses it
     Ch-->>App: phx_reply
 ```
 
 `Rpc.Runner.run_action/3` and `validate_action/3` are the only two ways in, for
-the controller and for a channel an app wrote. They do three things `ash_rpc`
+the controller, the channel and an app's own code. They do three things `ash_rpc`
 does not:
 
 - **Drop the client's `tenant`.** `ash_rpc` lets a tenant in the request replace
@@ -309,6 +313,11 @@ the client was built against. `otp_app` selects nothing: `config
 `ash_rpc` serves every field the manifest holds and never looks at `public?`.
 What the manifest leaves out is therefore the only thing that keeps a private
 field private.
+
+`Phoenix.Channel` adds its `handle_in/3` clause at the end of the host's module, in
+front of the host's own clauses, and passes every other event to them. Phoenix
+encodes a reply after `handle_in/3` returns, in the channel's process, so the
+module tries the encoding first: a refusal there would take the channel down.
 
 ## 5. The compile-time manifest pass
 

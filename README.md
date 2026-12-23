@@ -26,7 +26,8 @@ there rather than here if you are joining the project.
 - **Built-in RPC controller** for Phoenix applications
 - **kotlinx.serialization** integration for JSON handling
 - **Swift Codable** integration for native iOS
-- **Phoenix Channel support** for real-time applications
+- **Phoenix Channel support**: every action over a channel, and the server module
+  that answers it
 - **Kotlin Multiplatform** support (JVM, iOS, JS, Native)
 - **Type-safe filtering** with generated filter types
 - **Pagination support** for offset and keyset pagination
@@ -47,7 +48,7 @@ Add `ash_kotlin_multiplatform` to your dependencies in `mix.exs`:
 ```elixir
 def deps do
   [
-    {:ash_kotlin_multiplatform, "~> 0.3.0"}
+    {:ash_kotlin_multiplatform, "~> 0.4.0"}
   ]
 end
 ```
@@ -85,6 +86,39 @@ The second command is not automatic: `mix igniter.upgrade` sometimes runs a
 copy of the task from before the upgrade, which knows nothing about the
 release it just installed. Running it directly, with the versions you moved
 between, always reaches the current copy.
+
+### From 0.3 to 0.4
+
+**Generate the Kotlin again, and ship the server and the app together.** An app
+built with 0.3 cannot talk to a server on 0.4.
+
+On the server:
+
+1. Move to Elixir 1.18 or later.
+2. Remove the `input_field_formatter` setting. `output_field_formatter` names both
+   directions, and belongs in `config.exs`.
+3. Rename each `AshIntrospection.Rpc.Error` implementation to `AshRpc.Error`.
+4. If users pick a tenant, read it in your controller's `get_tenant/1`, or in the
+   channel's `join/3`, after you check that the user belongs to it. The server
+   ignores a `tenant` in the request, as before.
+5. Remove any use of `Rpc.Pipeline`, `Rpc.KeyNames`, `Rpc.RequestError` or
+   `Rpc.Hooks`. They are gone.
+
+In the app:
+
+1. Read a write's metadata with `result.metadataAs<CreateTodoMetadata>()`. The
+   record is `result.data`.
+2. Read an error's `fields`, not `field`, and show its `message`. Check any error
+   type your code compares: `unknown_input` and `unknown_field` replace
+   `no_such_input` and `no_such_field`.
+3. Replace `channel.call("create_todo", ...)` with `createTodo(channel, config)`.
+   `call` goes away in 0.5.0.
+
+Two kinds of app stay on 0.3.0 for now:
+
+- One that ships the generated Swift, which this server does not understand.
+- One that also uses `ash_typescript`. Its version 0.20.1 needs `ash_rpc` 0.2, and
+  this library needs 0.3, so one app cannot install both.
 
 ## Quick Start
 
@@ -223,6 +257,9 @@ This generates a Kotlin file (default: `lib/generated/AshRpc.kt`) containing
 all your types and RPC functions.
 
 ### 5. Generate Swift Code (Optional)
+
+The generated Swift does not work with the server of 0.4.0. Stay on 0.3.0 for a
+Swift app (#31).
 
 For native iOS apps, generate Swift code:
 
@@ -543,22 +580,58 @@ exposes, and narrowing the surface here neither adds nor removes a check.
 
 ## Phoenix Channel Support
 
-When `generate_phoenix_channel_client: true`, the generator creates a full
-Phoenix Channel client:
+Every action has a function over a channel, with the name, the config and the
+return type of the web one. It takes the channel in place of the HTTP client:
 
 ```kotlin
-val socket = PhoenixSocket(client, "ws://localhost:4000/socket/websocket")
+val client = HttpClient { install(WebSockets) }
+val socket = PhoenixSocket(client, "ws://localhost:4000/socket/websocket", mapOf("token" to token))
 socket.connect()
 
 val channel = AshRpcChannel(socket, "rpc:lobby")
-channel.join()
+channel.join().await()
 
-val result = channel.call(
-    action = "create_todo",
-    input = mapOf("title" to "Ship it"),
-    fields = listOf("id", "title")
-)
+val result = listTodos(channel, ListTodosConfig(sort = "title"))
 ```
+
+The socket says who is asking, so a config's `headers` have no effect over a
+channel. A request with no answer in 10 seconds returns an error of type
+`timeout`; pass `timeout` to change that. Set
+`generate_phoenix_channel_client: false` to leave all of this out.
+
+On the server, add the library to a channel of yours:
+
+```elixir
+defmodule MyAppWeb.RpcChannel do
+  use MyAppWeb, :channel
+  use AshKotlinMultiplatform.Phoenix.Channel, otp_app: :my_app
+
+  @impl true
+  def join("rpc:" <> _, _payload, socket), do: {:ok, socket}
+end
+
+# In your user socket
+channel "rpc:*", MyAppWeb.RpcChannel
+
+def connect(%{"token" => token}, socket, _connect_info) do
+  with {:ok, user} <- MyApp.Accounts.verify(token),
+       do: {:ok, assign(socket, :current_user, user)}
+end
+```
+
+It runs each request as `socket.assigns.current_user`, in
+`socket.assigns.tenant`, under the same policies as the web controller. It
+refuses a request when nobody is logged in, unless you pass `require_auth: false`.
+It ignores a tenant the client sends. If the topic names the tenant, check in
+`join/3` that the user belongs to it before you assign it. Override `get_actor/1`,
+`get_tenant/1`, `get_context/1` or `handle_unauthorized/1` as in the controller.
+Your own `handle_in/3` clauses for other events keep working beside it. Delete
+your clauses for `"rpc"` and `"validate"`: they no longer run, and neither does a
+check inside them.
+
+The client connects again by itself after it loses the connection, but does not
+join its channels again yet (#155). Call `channel.leave()` and then
+`channel.join().await()` when requests start to answer "unmatched topic".
 
 The client speaks Phoenix's v2 protocol and appends `vsn=2.0.0` on connect.
 The stock Phoenix socket offers v1 and v2, so nothing needs configuring; a
