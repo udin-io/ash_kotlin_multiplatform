@@ -8,6 +8,13 @@ defmodule AshKotlinMultiplatform.Manifest.Transformers.DecorateManifest do
   `AshIntrospection.Manifest.Decorator.decorate/3`, re-persists the decorated
   result, and builds the two lookups the request path keys on.
 
+  It then hands the result to `AshRpc.Manifest.Decorator.decorate/3`, with
+  `AshKotlinMultiplatform.Rpc.MappingSource` for the names. That writes under
+  `custom.ash_rpc`, a key of its own, so the runner reads the first decoration
+  and the code generators read the client names from the second. It raises for a
+  contract nobody could serve: two inputs with one client name, or a struct with
+  no declared fields.
+
   Everything `decorate/3` writes lands under `custom.:ash_kotlin_multiplatform`
   and is read back through `AshIntrospection.Manifest.Custom` with that same
   namespace. Each generator decorating under its own key is the split
@@ -46,6 +53,7 @@ defmodule AshKotlinMultiplatform.Manifest.Transformers.DecorateManifest do
 
   alias AshIntrospection.Manifest.Decorator
   alias AshKotlinMultiplatform.Manifest.Entrypoints
+  alias AshKotlinMultiplatform.Rpc.MappingSource
   alias Spark.Dsl.Transformer
 
   @impl true
@@ -66,11 +74,40 @@ defmodule AshKotlinMultiplatform.Manifest.Transformers.DecorateManifest do
             AshKotlinMultiplatform.Rpc.Pipeline.build_config()
           )
 
+        # Before `ash_rpc` sees the entrypoints: it refuses a name taken twice
+        # too, but its message does not name both actions.
+        rpc_actions = lookup(decorated, :rpc_action)
+        typed_queries = lookup(decorated, :typed_query)
+
+        ensure_exposed!(rpc_actions)
+
         {:ok,
          dsl_state
-         |> Transformer.persist(:manifest, decorated)
-         |> Transformer.persist(:rpc_action_lookup, lookup(decorated, :rpc_action))
-         |> Transformer.persist(:typed_query_lookup, lookup(decorated, :typed_query))}
+         |> Transformer.persist(
+           :manifest,
+           AshRpc.Manifest.Decorator.decorate(decorated, MappingSource)
+         )
+         |> Transformer.persist(:rpc_action_lookup, rpc_actions)
+         |> Transformer.persist(:typed_query_lookup, typed_queries)}
+    end
+  end
+
+  # `ash_rpc` serves no fields of a resource it does not expose, and refuses the
+  # entrypoint with a message about our mapping source. This one names the fix.
+  # A generic action is fine: its answer is typed by what it returns.
+  defp ensure_exposed!(rpc_actions) do
+    for {name, %{resource: resource, action: %{type: type}}} <- rpc_actions,
+        type != :action,
+        not MappingSource.exposed_resource?(resource) do
+      raise Spark.Error.DslError,
+        module: resource,
+        path: [:kotlin_rpc, :rpc_action],
+        message: """
+        rpc_action #{inspect(name)} publishes #{inspect(resource)}, which does not use the \
+        Kotlin extension. Add it to the resource:
+
+            use Ash.Resource, extensions: [AshKotlinMultiplatform.Resource]
+        """
     end
   end
 

@@ -94,6 +94,18 @@ defmodule AshKotlinMultiplatform.Manifest.CompileEdgesTest do
                )
     end
 
+    # The manifest holds the client names, so a stale casing would name every
+    # field wrong.
+    test "both manifests recompile when output_field_formatter changes" do
+      for source <- ["test/support/test_manifest.ex", "test/support/scoped_manifest.ex"] do
+        assert Enum.any?(
+                 compile_env_entries(source),
+                 &match?({:ash_kotlin_multiplatform, [:output_field_formatter], _}, &1)
+               ),
+               "#{source} does not track the casing"
+      end
+    end
+
     test "the scoped manifest registers no config edge" do
       refute Enum.any?(
                compile_env_entries("test/support/scoped_manifest.ex"),

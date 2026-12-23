@@ -40,12 +40,14 @@ defmodule AshKotlinMultiplatform.Manifest do
   on it — untouched. A stale manifest raises nothing and warns nothing. It
   answers confidently and wrongly.
 
-  `handle_opts/1` therefore injects two kinds of real dependency into the
+  `handle_opts/1` therefore injects three kinds of real dependency into the
   module body:
 
     * `Application.compile_env(otp_app, :ash_domains, [])`, so adding or
       removing a domain in config recompiles this module. Emitted only when
       `:domains` is not given.
+    * `Application.compile_env(:ash_kotlin_multiplatform, :output_field_formatter)`,
+      because the manifest holds the client names in that casing.
     * `<Domain>.module_info(:md5)` per domain — a static remote call, which is
       a compile-time dependency, whose result is discarded. Editing a resource
       recompiles its domain, which recompiles this module.
@@ -76,9 +78,10 @@ defmodule AshKotlinMultiplatform.Manifest do
     quote do
       @persist {:domains, unquote(opts[:domains])}
       unquote_splicing(
-        List.wrap(
-          AshKotlinMultiplatform.Manifest.config_dependency_ast(opts[:otp_app], opts[:domains])
-        ) ++
+        [AshKotlinMultiplatform.Manifest.formatter_dependency_ast()] ++
+          List.wrap(
+            AshKotlinMultiplatform.Manifest.config_dependency_ast(opts[:otp_app], opts[:domains])
+          ) ++
           AshKotlinMultiplatform.Manifest.domain_dependency_asts(
             opts[:otp_app],
             opts[:domains]
@@ -129,6 +132,15 @@ defmodule AshKotlinMultiplatform.Manifest do
       quote do
         _ = Application.compile_env(unquote(otp_app), :ash_domains, [])
       end
+    end
+  end
+
+  @doc false
+  # The manifest holds every client name in the configured casing, so changing
+  # `output_field_formatter` has to recompile this module, a scoped one too.
+  def formatter_dependency_ast do
+    quote do
+      _ = Application.compile_env(:ash_kotlin_multiplatform, :output_field_formatter)
     end
   end
 
