@@ -13,9 +13,8 @@ defmodule AshKotlinMultiplatform.Codegen.ResourceSchemas do
   - Embedded resource data classes
   """
 
-  alias AshKotlinMultiplatform.Codegen.TypeMapper
+  alias AshKotlinMultiplatform.Codegen.{ClientNames, TypeIntrospection, TypeMapper}
   alias AshRpc.Case
-  alias AshKotlinMultiplatform.Codegen.TypeIntrospection
 
   @doc """
   Generates all schema types (data classes, embedded classes, enums, sealed
@@ -214,7 +213,9 @@ defmodule AshKotlinMultiplatform.Codegen.ResourceSchemas do
 
   defp generate_field(attribute, resource) do
     kotlin_type = field_kotlin_type(attribute, resource)
-    {serial_name, field_name} = property_name(resource, attribute.name)
+
+    {serial_name, field_name} =
+      resource |> ClientNames.field(attribute.name) |> ClientNames.property()
 
     # Every field is nullable with a default, `id` included. RPC uses sparse
     # fieldsets, so any field the request did not ask for is absent from the
@@ -277,7 +278,7 @@ defmodule AshKotlinMultiplatform.Codegen.ResourceSchemas do
     related_type_name =
       AshKotlinMultiplatform.Resource.Info.kotlin_multiplatform_type_name!(rel.destination)
 
-    {serial_name, field_name} = property_name(resource, rel.name)
+    {serial_name, field_name} = resource |> ClientNames.field(rel.name) |> ClientNames.property()
 
     # Determine the Kotlin type based on relationship type
     # Relationships are always nullable since they may not be loaded
@@ -325,55 +326,114 @@ defmodule AshKotlinMultiplatform.Codegen.ResourceSchemas do
 
   @doc """
   Generates a Kotlin sealed class from Ash.Type.Union.
+
+  The server sends a union as an object with one key, the active member's name:
+  `{"note": {"label": "Hi"}}`. kotlinx-serialization reads a sealed class by a
+  `type` key inside the object instead, so the class carries a serializer of its
+  own that reads and writes the server's shape.
   """
   def generate_sealed_class({sealed_name, union_types}) do
-    subclasses =
-      union_types
-      |> Enum.map(fn {type_name, type_config} ->
-        generate_union_subclass(sealed_name, type_name, type_config)
-      end)
-      |> Enum.join("\n\n")
+    members = Enum.map(union_types, &union_member/1)
+    subclasses = Enum.map_join(members, "\n\n", &generate_union_subclass(sealed_name, &1))
 
     """
-    @Serializable
+    @Serializable(with = #{sealed_name}.UnionSerializer::class)
     sealed class #{sealed_name} {
     #{subclasses}
+
+    #{generate_union_serializer(sealed_name, members)}
     }
     """
   end
 
-  defp generate_union_subclass(parent_name, type_name, type_config) do
-    class_name = type_name |> Atom.to_string() |> Case.snake_to_pascal_case()
-    serial_name = Atom.to_string(type_name)
+  # `wrapped?` is false for a typed map, whose fields are the class's own
+  # properties. Any other member holds its value in one `value` property, which
+  # the server does not send.
+  defp union_member({name, config}) do
+    type = Keyword.get(config, :type)
+    constraints = Keyword.get(config, :constraints, [])
+    field_specs = if type == Ash.Type.Map, do: constraints[:fields] || [], else: []
 
-    member_type = Keyword.get(type_config, :type)
-    member_constraints = Keyword.get(type_config, :constraints, [])
+    %{
+      class_name: name |> Atom.to_string() |> Case.snake_to_pascal_case(),
+      client_name: client_name(name),
+      wrapped?: field_specs == [],
+      properties: union_properties(type, constraints, field_specs)
+    }
+  end
 
-    # Generate fields based on the union member type
-    fields =
-      case member_type do
-        Ash.Type.Map ->
-          case Keyword.get(member_constraints, :fields) do
-            nil -> "val value: #{untyped_map_type()}"
-            field_specs -> generate_union_fields(field_specs)
-          end
+  defp union_properties(_type, _constraints, [_ | _] = field_specs),
+    do: generate_union_fields(field_specs)
 
-        _ ->
-          kotlin_type =
-            member_type
-            |> TypeMapper.get_kotlin_type_for_type(member_constraints)
-            |> TypeMapper.annotate_contextual_types()
+  defp union_properties(Ash.Type.Map, _constraints, _field_specs),
+    do: "val value: #{untyped_map_type()}"
 
-          "val value: #{kotlin_type}"
-      end
+  defp union_properties(type, constraints, _field_specs) do
+    kotlin_type =
+      type
+      |> TypeMapper.get_kotlin_type_for_type(constraints)
+      |> TypeMapper.annotate_contextual_types()
 
+    "val value: #{kotlin_type}"
+  end
+
+  defp generate_union_subclass(parent_name, member) do
     """
         @Serializable
-        @SerialName("#{serial_name}")
-        data class #{class_name}(
-            #{fields}
+        data class #{member.class_name}(
+            #{member.properties}
         ) : #{parent_name}()
     """
+  end
+
+  defp generate_union_serializer(sealed_name, members) do
+    reads =
+      Enum.map_join(members, "\n", fn member ->
+        value =
+          if member.wrapped?, do: "buildJsonObject { put(\"value\", value) }", else: "value"
+
+        ~s|                "#{member.client_name}" -> json.decodeFromJsonElement(#{member.class_name}.serializer(), #{value})|
+      end)
+
+    writes =
+      Enum.map_join(members, "\n", fn member ->
+        unwrap = if member.wrapped?, do: ~s|.jsonObject.getValue("value")|, else: ""
+
+        ~s|                        is #{member.class_name} -> put("#{member.client_name}", json.encodeToJsonElement(#{member.class_name}.serializer(), value)#{unwrap})|
+      end)
+
+    """
+        object UnionSerializer : KSerializer<#{sealed_name}> {
+            override val descriptor: SerialDescriptor =
+                buildClassSerialDescriptor("#{sealed_name}")
+
+            override fun deserialize(decoder: Decoder): #{sealed_name} {
+                val input = decoder as? JsonDecoder
+                    ?: throw SerializationException("#{sealed_name} decodes from JSON only")
+                val json = input.json
+                val (member, value) = input.decodeJsonElement().jsonObject.entries.singleOrNull()
+                    ?: throw SerializationException("#{sealed_name} needs exactly one member")
+
+                return when (member) {
+    #{reads}
+                    else -> throw SerializationException("#{sealed_name} has no member '$member'")
+                }
+            }
+
+            override fun serialize(encoder: Encoder, value: #{sealed_name}) {
+                val output = encoder as? JsonEncoder
+                    ?: throw SerializationException("#{sealed_name} encodes to JSON only")
+                val json = output.json
+
+                output.encodeJsonElement(buildJsonObject {
+                    when (value) {
+    #{writes}
+                    }
+                })
+            }
+        }
+    """
+    |> String.trim_trailing()
   end
 
   defp generate_union_fields(field_specs) do
@@ -389,18 +449,19 @@ defmodule AshKotlinMultiplatform.Codegen.ResourceSchemas do
         |> TypeMapper.annotate_contextual_types()
 
       kotlin_type = if allow_nil, do: "#{kotlin_type}?", else: kotlin_type
-
-      formatted_name = format_field_name(field_name)
-      original_name = Atom.to_string(field_name)
-
-      # Use inline version of serial_name for union fields
-      serial_name = get_inline_serial_name_annotation(original_name, formatted_name)
-
       default = if allow_nil, do: " = null", else: ""
+      {serial_name, property} = field_name |> client_name() |> ClientNames.property()
 
-      "#{serial_name}val #{formatted_name}: #{kotlin_type}#{default}"
+      "#{serial_name}val #{property}: #{kotlin_type}#{default}"
     end)
     |> Enum.join(",\n            ")
+  end
+
+  defp client_name(name) do
+    AshRpc.FieldFormatter.format_field_name(
+      name,
+      AshKotlinMultiplatform.output_field_formatter()
+    )
   end
 
   defp untyped_map_type do
@@ -428,59 +489,5 @@ defmodule AshKotlinMultiplatform.Codegen.ResourceSchemas do
 
   defp type_name_segment(resource) do
     to_string(AshKotlinMultiplatform.Resource.Info.kotlin_multiplatform_type_name!(resource))
-  end
-
-  defp format_field_name(name) do
-    name
-    |> Atom.to_string()
-    |> Case.snake_to_camel_case()
-  end
-
-  # The Kotlin property declaration for one field: `{annotation, property_name}`.
-  #
-  # The wire key comes from `Resource.Info.client_field_name/3`, the same
-  # function `Rpc.Pipeline` asks when it writes the key — so the declaration
-  # cannot drift from what the server sends. This used to camelize the attribute
-  # name directly and never read `field_names`, so a resource with an override
-  # got Kotlin that decoded `null` the moment the server started honouring it
-  # (#71).
-  #
-  # Kotlin properties are always camelCase, whatever the wire key is, so the
-  # `@SerialName` is emitted exactly when the two differ. That subsumes the old
-  # `output_field_formatter` branch: under `:snake_case` the wire key is
-  # `address_line_1` and the property `addressLine1`, so it still annotates;
-  # under `:camel_case` with no override the two are equal and it still does not.
-  defp property_name(resource, field_name) do
-    wire_name =
-      AshKotlinMultiplatform.Resource.Info.client_field_name(
-        resource,
-        field_name,
-        AshKotlinMultiplatform.output_field_formatter()
-      )
-
-    property = Case.snake_to_camel_case(wire_name)
-
-    if wire_name == property do
-      {"", property}
-    else
-      {"@SerialName(\"#{wire_name}\")\n    ", property}
-    end
-  end
-
-  # Inline version for union fields (no newline)
-  defp get_inline_serial_name_annotation(original_name, kotlin_field_name) do
-    output_formatter = AshKotlinMultiplatform.output_field_formatter()
-
-    case output_formatter do
-      :snake_case ->
-        if original_name != kotlin_field_name do
-          "@SerialName(\"#{original_name}\") "
-        else
-          ""
-        end
-
-      _camel_case ->
-        ""
-    end
   end
 end

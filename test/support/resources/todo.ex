@@ -116,7 +116,9 @@ defmodule AshKotlinMultiplatform.Test.Todo do
         :user_id,
         :metadata,
         :settings,
-        :embedding
+        :embedding,
+        :position,
+        :content
       ]
     end
 

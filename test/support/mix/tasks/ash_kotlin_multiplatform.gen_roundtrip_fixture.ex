@@ -36,7 +36,9 @@ defmodule Mix.Tasks.AshKotlinMultiplatform.GenRoundtripFixture do
 
   use Mix.Task
 
+  alias AshKotlinMultiplatform.Codegen.DefaultFields
   alias AshKotlinMultiplatform.Rpc.Runner
+  alias AshKotlinMultiplatform.Test.Todo
 
   @output "test/fixtures/kotlin_compile/roundtrip/responses.json"
 
@@ -76,7 +78,12 @@ defmodule Mix.Tasks.AshKotlinMultiplatform.GenRoundtripFixture do
       {"union_list_action_default_fields", union_list_action_default_fields()},
       {"unpublished_resource_action_default_fields",
        unpublished_resource_action_default_fields()},
-      {"unpublished_resource_attribute", unpublished_resource_attribute()}
+      {"unpublished_resource_attribute", unpublished_resource_attribute()},
+      {"union_and_tuple_attributes", union_and_tuple_attributes()},
+      {"typed_map_union_member", typed_map_union_member()},
+      # Not a response: the default `fields` the server just accepted above, for
+      # the generated config to match.
+      {"default_todo_fields", DefaultFields.for_action(Todo, :create)}
     ]
 
     # Bound in three steps rather than piped, so the order these run in is the
@@ -214,6 +221,29 @@ defmodule Mix.Tasks.AshKotlinMultiplatform.GenRoundtripFixture do
         "secretRef" => %{"id" => "00000000-0000-0000-0000-000000000003", "body" => "hidden"}
       },
       "fields" => ["title", %{"secretRef" => ["body"]}]
+    })
+  end
+
+  # The `fields` a generated `createTodo` sends when the app picks none. A union
+  # and a tuple each decoded to an exception while the generated class read a
+  # shape the server never sends.
+  defp union_and_tuple_attributes do
+    call(%{
+      "action" => "create_todo",
+      "input" => %{
+        "title" => "Ship it",
+        "content" => "Hello",
+        "position" => %{"x" => 1, "y" => 2}
+      },
+      "fields" => DefaultFields.for_action(Todo, :create)
+    })
+  end
+
+  defp typed_map_union_member do
+    call(%{
+      "action" => "create_todo",
+      "input" => %{"title" => "Ship it", "content" => %{"body" => "Hi"}},
+      "fields" => DefaultFields.for_action(Todo, :create)
     })
   end
 

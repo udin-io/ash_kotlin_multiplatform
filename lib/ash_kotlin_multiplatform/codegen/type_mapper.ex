@@ -240,15 +240,9 @@ defmodule AshKotlinMultiplatform.Codegen.TypeMapper do
     AshKotlinMultiplatform.untyped_map_type()
   end
 
-  # Tuple type. `JsonElement` rather than `Any` for the same reason the untyped
-  # map takes it: a positional list of unknown types has no Kotlin element type,
-  # and `Any` compiles but does not decode (#51).
-  defp map_type(Ash.Type.Tuple, constraints) do
-    case Keyword.get(constraints, :fields) do
-      nil -> "List<JsonElement>"
-      _fields -> "List<JsonElement>"
-    end
-  end
+  # An Ash tuple always declares its fields, and the server sends it as an
+  # object keyed by them: `{"x": 1, "y": 2}`.
+  defp map_type(Ash.Type.Tuple, _constraints), do: AshKotlinMultiplatform.untyped_map_type()
 
   # Union type. A resource attribute gets the sealed class generated for it by
   # `AshKotlinMultiplatform.Codegen.ResourceSchemas` — that lookup needs the

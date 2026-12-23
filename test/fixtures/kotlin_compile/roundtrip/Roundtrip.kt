@@ -193,12 +193,63 @@ private fun dateFieldsThroughTheChannelJson(): String {
 // Json.Default and carries no module. Built by decoding rather than by naming a
 // date class, so this one source compiles under both :datetime_library settings.
 private fun inputEncoding(): String {
-    val sent = """{"name":"Launch","starts_on":"2026-01-01","occurred_at":"2026-01-01T09:30:00Z","reminder_ats":["2025-12-31T09:30:00Z"]}"""
+    val sent = """{"name":"Launch","startsOn":"2026-01-01","occurredAt":"2026-01-01T09:30:00Z","reminderAts":["2025-12-31T09:30:00Z"]}"""
     val input = ashRpcJson.decodeFromString<CreateEventInput>(sent)
 
     expect("re-encoded", ashRpcJson.encodeToString(input), sent)
 
     return "re-encoded unchanged: $sent"
+}
+
+// #151: an argument and a get_by field of more than one word go out under the
+// client name, the only spelling the server knows them by.
+private fun argumentAndGetByNamesAreExact(): String {
+    val input = ashRpcJson.encodeToString(
+        SignUpAuthorInput(anonymous = false, penName = "Tiptree", contactLine2 = "Flat 4", name = "A")
+    )
+    expect(
+        "input",
+        input,
+        """{"anonymous":false,"penName":"Tiptree","contactLine2":"Flat 4","name":"A"}"""
+    )
+
+    val getBy = ashRpcJson.encodeToString(FetchBookByAuthorGetBy(authorId = "a1"))
+    expect("getBy", getBy, """{"authorId":"a1"}""")
+
+    return "input=$input getBy=$getBy"
+}
+
+// #151: the default `fields` are the ones the server accepted for the two
+// responses the next check decodes.
+private fun defaultFieldsAreTheOnesTheServerAccepts(): String {
+    val config = CreateTodoConfig(input = CreateTodoInput(title = "Ship it"))
+    val sent = ashFieldToJsonElement(config.fields)
+
+    expect("fields", sent, response("default_todo_fields"))
+
+    return "fields=$sent"
+}
+
+// #151: a union arrives as an object with one key, the active member's name,
+// and a tuple as an object keyed by its field names.
+private fun unionAndTupleAttributesDecode(): String {
+    val todo = typed<Todo>("union_and_tuple_attributes").data!!
+
+    expect("content", todo.content, TodoContentUnion.Text("Hello"))
+    expect("position.x", todo.position?.get("x")?.jsonPrimitive?.int, 1)
+
+    val content = typed<Todo>("typed_map_union_member").data!!.content
+    expect("typed map member", content, TodoContentUnion.Note(body = "Hi"))
+
+    val sent = ashRpcJson.encodeToString<TodoContentUnion>(content!!)
+    expect("re-encoded", sent, """{"note":{"body":"Hi"}}""")
+    expect(
+        "re-encoded scalar",
+        ashRpcJson.encodeToString<TodoContentUnion>(todo.content!!),
+        """{"text":"Hello"}"""
+    )
+
+    return "content=${todo.content} then $content"
 }
 
 // #84: `SummaryOpts` and `Summary` are reachable only through a generic action,
@@ -648,6 +699,9 @@ fun main() {
     check("#54 date fields via dataAs()", ::dateFieldsViaDataAs)
     check("#54 date fields through the channel client's Json", ::dateFieldsThroughTheChannelJson)
     check("#54 input encoding through the shared Json", ::inputEncoding)
+    check("#151 an argument and a get_by field go out under their exact names", ::argumentAndGetByNamesAreExact)
+    check("#151 the default fields are the ones the server accepts", ::defaultFieldsAreTheOnesTheServerAccepts)
+    check("#151 a union and a tuple attribute decode", ::unionAndTupleAttributesDecode)
     check("#23 an argument_names override encodes and reaches the argument", ::argumentNamesOverride)
     check("#24 error response decodes", ::errorDecodes)
     check("#28 #61 an invalid attribute error decodes field and vars", ::invalidAttributeDecodes)

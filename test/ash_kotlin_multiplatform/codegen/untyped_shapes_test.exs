@@ -61,8 +61,8 @@ defmodule AshKotlinMultiplatform.Codegen.UntypedShapesTest do
       assert schemas() =~ "val settings: Map<String, JsonElement>? = null"
     end
 
-    test "map a tuple attribute to a list of JsonElement" do
-      assert schemas() =~ "val position: List<JsonElement>? = null"
+    test "map a tuple attribute to JsonElement values, as the server sends it" do
+      assert schemas() =~ "val position: Map<String, JsonElement>? = null"
     end
 
     test "map an attribute whose Ash type has no Kotlin mapping to JsonElement" do
