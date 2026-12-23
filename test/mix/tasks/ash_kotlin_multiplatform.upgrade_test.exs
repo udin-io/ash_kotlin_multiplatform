@@ -55,6 +55,34 @@ defmodule Mix.Tasks.AshKotlinMultiplatform.UpgradeTest do
     refute text =~ "Unreleased"
   end
 
+  test "the 0.4.0 notice says what to change on the server, in the app and in Swift" do
+    upgrade("0.3.0", "0.4.0")
+
+    assert_received {:mix_shell, :info, [text]}
+    text = String.replace(text, ~r/\s+/, " ")
+
+    for part <- [
+          "Elixir 1.18",
+          "Generate the Kotlin again, and ship the server and the app together",
+          "metadataAs",
+          "`fields`, not `field`",
+          "input_field_formatter",
+          "get_tenant/1",
+          "AshRpc.Error",
+          "Swift"
+        ],
+        do: assert(text =~ part, part)
+
+    refute_received {:mix_shell, :info, _}
+  end
+
+  test "an upgrade across both releases prints both notices, oldest first" do
+    upgrade("0.2.0", "0.4.0")
+
+    assert_received {:mix_shell, :info, ["ash_kotlin_multiplatform 0.3.0" <> _]}
+    assert_received {:mix_shell, :info, ["ash_kotlin_multiplatform 0.4.0" <> _]}
+  end
+
   test "prints nothing when the range holds no key" do
     upgrade("0.1.0", "0.2.0")
     refute_received {:mix_shell, :info, _}
@@ -62,15 +90,15 @@ defmodule Mix.Tasks.AshKotlinMultiplatform.UpgradeTest do
 
   describe "the fallback for a copy that does not know the target release" do
     test "prints when to is newer than the newest key this copy knows" do
-      upgrade("0.3.0", "0.4.0")
+      upgrade("0.4.0", "0.5.0")
 
       assert_received {:mix_shell, :info, [text]}
       normalized = String.replace(text, "\n", " ")
-      assert normalized =~ "mix ash_kotlin_multiplatform.upgrade 0.3.0 0.4.0"
+      assert normalized =~ "mix ash_kotlin_multiplatform.upgrade 0.4.0 0.5.0"
     end
 
     test "does not print when to equals the newest key" do
-      upgrade("0.2.0", "0.3.0")
+      upgrade("0.3.0", "0.4.0")
 
       assert_received {:mix_shell, :info, [_breaking_notice]}
       refute_received {:mix_shell, :info, _}

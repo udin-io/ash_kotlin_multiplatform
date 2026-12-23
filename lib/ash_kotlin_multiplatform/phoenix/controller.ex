@@ -56,7 +56,7 @@ defmodule AshKotlinMultiplatform.Phoenix.Controller do
   - `handle_unauthorized/1` - Custom unauthorized response
   """
 
-  alias AshKotlinMultiplatform.Rpc.{Profile, Runner}
+  alias AshKotlinMultiplatform.Rpc.Runner
 
   @doc """
   Macro for using this controller module.
@@ -223,17 +223,6 @@ defmodule AshKotlinMultiplatform.Phoenix.Controller do
   def default_unauthorized_response(conn) do
     conn
     |> Plug.Conn.put_status(:unauthorized)
-    |> Phoenix.Controller.json(
-      AshRpc.failure_response(Profile, [
-        %{
-          type: "unauthorized",
-          message: "Authentication required. Please provide a valid bearer token.",
-          short_message: "Unauthorized",
-          vars: %{},
-          fields: [],
-          path: []
-        }
-      ])
-    )
+    |> Phoenix.Controller.json(Runner.unauthorized())
   end
 end

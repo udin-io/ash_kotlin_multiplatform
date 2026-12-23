@@ -56,11 +56,44 @@ if Code.ensure_loaded?(Igniter) do
         change.
     """
 
+    @breaking_0_4_0_notice """
+    ash_kotlin_multiplatform 0.4.0 answers every request through ash_rpc, and
+    no longer uses ash_introspection. The app now needs Elixir 1.18 or later.
+
+    Generate the Kotlin again, and ship the server and the app together. An app
+    built with an older version cannot talk to this server.
+
+    On the server:
+
+      * Remove the `input_field_formatter` setting.
+      * An `AshIntrospection.Rpc.Error` implementation becomes `AshRpc.Error`.
+      * The server ignores a `tenant` the client sends, as before. If users pick
+        a tenant, read it in the controller's `get_tenant/1`, or in the channel's
+        `join/3`, after you check that the user belongs to it.
+      * A channel can `use AshKotlinMultiplatform.Phoenix.Channel` in place of its
+        own `handle_in("rpc", ...)`. Delete your clause when you do, or it never
+        runs. Without that `use`, a clause you wrote keeps working.
+      * `Rpc.Pipeline`, `Rpc.KeyNames`, `Rpc.RequestError` and `Rpc.Hooks` are gone.
+
+    In the app:
+
+      * A write's metadata is beside `data`: `result.metadataAs<...>()`.
+      * Read an error's `fields`, not `field`. Error types changed: `unknown_input`
+        and `unknown_field` replace `no_such_input` and `no_such_field`.
+      * Call each action's own function over a channel. `AshRpcChannel.call` goes
+        away in 0.5.0.
+
+    Stay on 0.3.0 if you ship a Swift app. The generated Swift does not work with
+    this server yet.
+
+    `CHANGELOG.md` has every change, under 0.4.0.
+    """
+
     @impl Igniter.Mix.Task
     def info(_argv, _composing_task) do
       %Igniter.Mix.Task.Info{
         group: :ash_kotlin_multiplatform,
-        example: "mix ash_kotlin_multiplatform.upgrade 0.2.0 0.3.0",
+        example: "mix ash_kotlin_multiplatform.upgrade 0.3.0 0.4.0",
         positional: [:from, :to]
       }
     end
@@ -70,7 +103,8 @@ if Code.ensure_loaded?(Igniter) do
       positional = igniter.args.positional
 
       upgrades = %{
-        "0.3.0" => [&notify_0_3_0_breaks/2]
+        "0.3.0" => [&notify_0_3_0_breaks/2],
+        "0.4.0" => [&notify_0_4_0_breaks/2]
       }
 
       igniter
@@ -81,6 +115,11 @@ if Code.ensure_loaded?(Igniter) do
     @doc false
     def notify_0_3_0_breaks(igniter, _opts) do
       notify(igniter, @breaking_0_3_0_notice)
+    end
+
+    @doc false
+    def notify_0_4_0_breaks(igniter, _opts) do
+      notify(igniter, @breaking_0_4_0_notice)
     end
 
     defp notify(igniter, text) do

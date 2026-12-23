@@ -8,6 +8,12 @@ defmodule Mix.Tasks.AshKotlinMultiplatform.SwiftCodegen do
   @moduledoc """
   Generates Swift code from Ash resources configured with AshKotlinMultiplatform extensions.
 
+  > #### Stay on 0.3.0 for a Swift app {: .warning}
+  >
+  > The generated Swift does not work with the server of 0.4.0. It asks for no
+  > fields, and the server refuses a read without them. It also reads errors in the
+  > old shape.
+
   ## Usage
 
       mix ash_kotlin_multiplatform.swift_codegen
@@ -68,6 +74,13 @@ defmodule Mix.Tasks.AshKotlinMultiplatform.SwiftCodegen do
         File.write!(output_file, swift_code)
 
         Mix.shell().info("Generated #{output_file}")
+
+        Mix.shell().info("""
+        Warning: this Swift does not work with the server of 0.4.0. It asks for no
+        fields, and the server refuses a read without them. Stay on 0.3.0 for a Swift
+        app.
+        """)
+
         :ok
 
       {:error, reason} ->
