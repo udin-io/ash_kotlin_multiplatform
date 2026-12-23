@@ -444,8 +444,8 @@ kotlin_rpc do
     end
 
     # Drop `filter` and `sort` from the generated config. The server refuses
-    # them too, so a stale client is told rather than quietly handed the
-    # unfiltered table.
+    # them too, on the action and on a relationship inside `fields`, so a
+    # stale client is told rather than quietly handed the unfiltered table.
     rpc_action :recent_items, :recent do
       enable_filter? false
       enable_sort? false

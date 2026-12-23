@@ -157,6 +157,25 @@ defmodule AshKotlinMultiplatform.Rpc.RunnerRpcActionOptionsTest do
       assert %{"success" => true} =
                run(%{"action" => "list_books_fixed_order", "filter" => %{"title" => "Dune"}})
     end
+
+    # The switch covers a relationship inside `fields` too: a filter there
+    # reveals which related rows match, as a top-level one does.
+    for {option, value, type} <- [
+          {"filter", quote(do: %{"title" => "Dune"}), "filter_not_supported"},
+          {"sort", "title", "sort_not_supported"}
+        ] do
+      test "a #{option} on a relationship is refused where the switch is off" do
+        fields = [
+          "id",
+          %{"books" => %{"fields" => ["title"], unquote(option) => unquote(value)}}
+        ]
+
+        assert %{"success" => true} = run(%{"action" => "list_authors", "fields" => fields})
+
+        assert %{"type" => unquote(type)} =
+                 error(run(%{"action" => "list_authors_plain", "fields" => fields}))
+      end
+    end
   end
 
   # #29. `Ash.Query.do_filter/2` reads a map operand as an operator
