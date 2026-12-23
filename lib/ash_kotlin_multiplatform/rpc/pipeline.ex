@@ -32,6 +32,7 @@ defmodule AshKotlinMultiplatform.Rpc.Pipeline do
   """
 
   alias AshIntrospection.FieldFormatter
+  alias AshKotlinMultiplatform.Codegen.ClientNames
   alias AshIntrospection.Rpc.Pipeline, as: SharedPipeline
   alias AshIntrospection.Rpc.Request
   alias AshKotlinMultiplatform.Manifest
@@ -106,6 +107,9 @@ defmodule AshKotlinMultiplatform.Rpc.Pipeline do
   @spec request_config() :: map()
   def request_config do
     Map.merge(build_config(), %{
+      # The decorator calls `build_config/0` while the manifest compiles, so only
+      # the request path may read a name from the manifest.
+      get_original_field_name: &request_field_name/2,
       manifest: Manifest.manifest(),
       manifest_namespace: Entrypoints.namespace()
     })
@@ -221,6 +225,11 @@ defmodule AshKotlinMultiplatform.Rpc.Pipeline do
     end
   rescue
     _ -> nil
+  end
+
+  defp request_field_name(resource, client_key) do
+    get_original_field_name(resource, client_key) ||
+      (is_binary(client_key) && ClientNames.original_field(resource, client_key)) || nil
   end
 
   # The wire name for one field. `Resource.Info.client_field_name/3` is the

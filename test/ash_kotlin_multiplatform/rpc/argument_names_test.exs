@@ -90,6 +90,26 @@ defmodule AshKotlinMultiplatform.Rpc.ArgumentNamesTest do
       assert %{"success" => true, "data" => %{"addressLine1" => "Flat 4"}} = result
     end
 
+    test "takes, returns and looks up a field with a number inside its name" do
+      create = %{
+        "action" => "create_author",
+        "input" => %{"name" => "A", "sha256Sum" => "abc"},
+        "fields" => ["sha256Sum"]
+      }
+
+      assert %{"success" => true, "data" => %{"sha256Sum" => "abc"}} =
+               Runner.run_action(:ash_kotlin_multiplatform, create)
+
+      fetch = %{
+        "action" => "fetch_author_by_checksum",
+        "getBy" => %{"sha256Sum" => "abc"},
+        "fields" => ["name"]
+      }
+
+      assert %{"success" => true, "data" => %{"name" => "A"}} =
+               Runner.run_action(:ash_kotlin_multiplatform, fetch)
+    end
+
     test "takes an unmapped argument under its raw name" do
       assert %{"success" => true} = sign_up(%{"anonymous" => false, "pen_name" => "Tiptree"})
     end

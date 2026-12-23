@@ -40,9 +40,11 @@ defmodule AshKotlinMultiplatform.Rpc.PipelineRequestConfigTest do
       assert Pipeline.request_config().manifest_namespace == :ash_kotlin_multiplatform
     end
 
-    test "is otherwise build_config/0" do
-      assert Map.drop(Pipeline.request_config(), [:manifest, :manifest_namespace]) ==
-               Pipeline.build_config()
+    test "differs from build_config/0 only in what reads the manifest" do
+      manifest_keys = [:manifest, :manifest_namespace, :get_original_field_name]
+
+      assert Map.drop(Pipeline.request_config(), manifest_keys) ==
+               Map.delete(Pipeline.build_config(), :get_original_field_name)
     end
   end
 

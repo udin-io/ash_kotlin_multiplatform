@@ -56,6 +56,10 @@ defmodule AshKotlinMultiplatform.Test.Domain do
         get_by [:id]
       end
 
+      rpc_action :fetch_author_by_checksum, :read do
+        get_by [:sha256_sum]
+      end
+
       # The other half of not-found: a null result rather than an error.
       rpc_action :find_author, :read do
         get_by [:email]

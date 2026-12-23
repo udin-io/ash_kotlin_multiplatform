@@ -23,7 +23,7 @@ defmodule AshKotlinMultiplatform.Codegen.DefaultFieldsTest do
 
     test "a field_names override names the field" do
       assert DefaultFields.for_action(Test.Author, :read) ==
-               ["id", "name", "email", "addressLine1"]
+               ["id", "name", "email", "addressLine1", "sha256Sum"]
     end
 
     test "leaves out private attributes, relationships, calculations and aggregates" do
@@ -87,7 +87,7 @@ defmodule AshKotlinMultiplatform.Codegen.DefaultFieldsTest do
       assert DefaultFields.for_action(Test.Book, :summarize_all) == ["label"]
 
       assert DefaultFields.for_action(Test.Book, :sample_author) ==
-               ["id", "name", "email", "addressLine1"]
+               ["id", "name", "email", "addressLine1", "sha256Sum"]
     end
 
     test "asks for the declared fields of a map, struct, tuple or keyword list" do

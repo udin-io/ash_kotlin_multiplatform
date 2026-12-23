@@ -46,7 +46,8 @@ defmodule AshKotlinMultiplatform.Rpc.RunnerGenericActionDefaultFieldsTest do
              "id" => "00000000-0000-0000-0000-000000000001",
              "name" => "Sample",
              "email" => "sample@example.com",
-             "addressLine1" => nil
+             "addressLine1" => nil,
+             "sha256Sum" => nil
            }
   end
 
@@ -98,7 +99,8 @@ defmodule AshKotlinMultiplatform.Rpc.RunnerGenericActionDefaultFieldsTest do
              "id" => author_id,
              "name" => "Default Read",
              "email" => "read@example.com",
-             "addressLine1" => nil
+             "addressLine1" => nil,
+             "sha256Sum" => nil
            }
   end
 end

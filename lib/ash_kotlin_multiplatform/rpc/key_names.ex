@@ -46,6 +46,7 @@ defmodule AshKotlinMultiplatform.Rpc.KeyNames do
   """
 
   alias AshIntrospection.ResourceInfo, as: SharedResourceInfo
+  alias AshKotlinMultiplatform.Codegen.ClientNames
   alias AshKotlinMultiplatform.Resource.Info, as: ResourceInfo
 
   @doc """
@@ -155,7 +156,7 @@ defmodule AshKotlinMultiplatform.Rpc.KeyNames do
   defp resolve_key(string, resource) do
     case ResourceInfo.get_original_field_name(resource, string) do
       name when is_atom(name) and not is_nil(name) -> {:override, Atom.to_string(name)}
-      _ -> {:raw, snake_case(string)}
+      _ -> {:raw, to_string(ClientNames.original_field(resource, string) || snake_case(string))}
     end
   rescue
     _ -> {:raw, snake_case(string)}

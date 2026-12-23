@@ -115,7 +115,8 @@ defmodule AshKotlinMultiplatform.Codegen.DefaultFields do
 
   defp fields_of(%Type{}, _path, _lookups), do: nil
 
-  # A resource without client names is one no client may see into.
+  # A resource the manifest gives no client names is one a request cannot name
+  # the fields of.
   defp resource_fields(resource, path, lookups) do
     manifest_resource = Map.get(lookups.resources, resource)
 

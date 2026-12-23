@@ -35,6 +35,21 @@ defmodule AshKotlinMultiplatform.Codegen.ClientNames do
   end
 
   @doc """
+  The field a client name stands for on `resource`, or `nil`.
+
+  A name such as `sha256Sum` does not turn back into `sha256_sum` by its
+  letters, so a request's name is looked up and never converted.
+  """
+  @spec original_field(module(), String.t()) :: atom() | nil
+  def original_field(resource, client_name) do
+    Manifest.manifest()
+    |> AshRpc.Manifest.resource_lookup()
+    |> Map.get(resource)
+    |> Custom.client_field_names()
+    |> Map.get(client_name)
+  end
+
+  @doc """
   The client names of an action's inputs, by argument and attribute name.
   """
   @spec inputs(module(), atom()) :: %{atom() => String.t()}

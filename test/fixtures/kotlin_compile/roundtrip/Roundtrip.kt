@@ -289,7 +289,7 @@ private fun otherResourceActionResultDecodes(): String {
     expect(
         "author",
         author.toString(),
-        "Author(id=00000000-0000-0000-0000-000000000001, name=Sample, email=null, addressLine1=null, books=null)"
+        "Author(id=00000000-0000-0000-0000-000000000001, name=Sample, email=null, addressLine1=null, sha256Sum=null, books=null)"
     )
 
     return "author=$author"
@@ -321,7 +321,7 @@ private fun otherResourceActionDefaultFieldsDecode(): String {
     expect(
         "author",
         author.toString(),
-        "Author(id=00000000-0000-0000-0000-000000000001, name=Sample, email=sample@example.com, addressLine1=null, books=null)"
+        "Author(id=00000000-0000-0000-0000-000000000001, name=Sample, email=sample@example.com, addressLine1=null, sha256Sum=null, books=null)"
     )
 
     return "author=$author"

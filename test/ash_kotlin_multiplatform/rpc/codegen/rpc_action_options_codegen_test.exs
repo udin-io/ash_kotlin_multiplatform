@@ -112,7 +112,7 @@ defmodule AshKotlinMultiplatform.Rpc.Codegen.RpcActionOptionsCodegenTest do
   describe "fields" do
     test "default to the record's public fields, with a selection inside each nested one" do
       assert config(Author, :read, %{}, :list_authors) =~
-               ~s|val fields: List<Any> = listOf("id", "name", "email", "addressLine1")|
+               ~s|val fields: List<Any> = listOf("id", "name", "email", "addressLine1", "sha256Sum")|
 
       assert config(Book, :create, %{}, :create_book) =~
                ~s|mapOf("meta" to listOf("isbn", "format", mapOf("edition" to listOf("number"))))|

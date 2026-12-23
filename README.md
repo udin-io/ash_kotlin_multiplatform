@@ -254,7 +254,7 @@ data class Todo(
 // Configuration for actions
 data class CreateTodoConfig(
     val input: CreateTodoInput,
-    // Every public field by default; pass a shorter list to ask for less.
+    // Every public attribute by default; pass a shorter list to ask for less.
     val fields: List<Any> = listOf("id", "title", "isDone", "createdAt"),
     val headers: Map<String, String> = emptyMap()
 )

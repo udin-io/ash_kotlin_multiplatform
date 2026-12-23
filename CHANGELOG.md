@@ -15,18 +15,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking: the generated Kotlin sends every input and `getBy` field under
   its client name (#151).** `startsOn` goes out, never `starts_on`, and an
   `argument_names` or `field_names` override is still used as written. The
-  server takes both spellings, so an app built before this keeps working.
-- **Breaking: a config's `fields` starts as the action's public fields, not an
-  empty list (#151).** Each embedded resource, struct, typed map and union in it
+  server takes both spellings, so an app built before this keeps working. It now
+  looks a name up instead of converting it, so `sha256Sum` finds `sha256_sum`.
+- **Breaking: a config's `fields` starts as the public attributes of what the
+  action returns, not an empty list (#151).** Each embedded resource, struct, typed map and union in it
   gets its own selection. Pass your own list to ask for less.
 - **Breaking: a tuple attribute is a `Map<String, JsonElement>` (#151).** The
   server sends `{"x": 1, "y": 2}`, and the `List<JsonElement>` we generated
   could not decode it.
 - **Breaking: more mistakes stop the compile (#151).** The manifest refuses two
-  inputs or fields with one client name, a `:struct` without `instance_of`, a
-  custom type stored as a map that declares no fields, and an `rpc_action` on a
-  resource without `extensions: [AshKotlinMultiplatform.Resource]`. Each message
-  names the resource and the fix.
+  inputs or fields with one client name, a `:struct` that names neither a
+  resource nor its `fields`, a custom type stored as a map that declares no
+  fields, and an `rpc_action` on a resource without
+  `extensions: [AshKotlinMultiplatform.Resource]`. Each message names what is
+  wrong.
+- `output_field_formatter` is fixed when the app compiles (#151). Set it in
+  `config.exs`, not in `runtime.exs`.
 
 ### Removed
 
@@ -38,8 +42,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A generated union class decodes what the server sends, `{"note": {...}}`, and
   sends the same shape back (#151). It looked for a `type` key before and threw.
 - The generated filter type of a renamed relationship uses the new name (#151).
-- The server finds an argument whose name ends in a number under its client
-  name: `contactLine2` is `contact_line_2` (#151).
 
 ## [0.3.0] - 2026-12-23
 

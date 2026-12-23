@@ -51,6 +51,12 @@ defmodule AshKotlinMultiplatform.Test.Author do
     attribute :address_line_1, :string do
       public? true
     end
+
+    # Its client name, `sha256Sum`, does not turn back into `sha256_sum` by its
+    # letters, so the server has to look it up (#151).
+    attribute :sha256_sum, :string do
+      public? true
+    end
   end
 
   relationships do
@@ -95,7 +101,7 @@ defmodule AshKotlinMultiplatform.Test.Author do
 
     create :create do
       primary? true
-      accept [:name, :email, :address_line_1]
+      accept [:name, :email, :address_line_1, :sha256_sum]
     end
 
     # An Ash-level `get? true`, which `ConfigBuilder.get_action_context/3` reads

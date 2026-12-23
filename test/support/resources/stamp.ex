@@ -17,5 +17,8 @@ defmodule AshKotlinMultiplatform.Test.Stamp do
 
   attributes do
     attribute :label, :string, public?: true
+
+    # `aBC` does not turn back into `a_b_c` by its letters (#151).
+    attribute :a_b_c, :string, public?: true
   end
 end
