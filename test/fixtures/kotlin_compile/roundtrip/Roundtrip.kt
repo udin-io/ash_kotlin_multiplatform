@@ -405,11 +405,11 @@ private fun invalidAttributeDecodes(): String {
 }
 
 // #28: an error the client may not see carries the id the server log shares.
-private fun internalErrorDecodes(): String {
-    val error = result("internal_error").errors!!.single()
+private fun loggedErrorDecodes(): String {
+    val error = result("logged_error").errors!!.single()
 
-    expect("type", error.type, "internal_error")
-    expect("message", error.message, "Something went wrong. Unique error id: ${error.errorId}")
+    expect("type", error.type, "result_unavailable")
+    expect("message", error.message, "The action ran, but its result could not be sent")
     expect("errorId present", error.errorId.isNullOrEmpty(), false)
 
     return "errorId=${error.errorId}"
@@ -651,7 +651,7 @@ fun main() {
     check("#23 an argument_names override encodes and reaches the argument", ::argumentNamesOverride)
     check("#24 error response decodes", ::errorDecodes)
     check("#28 #61 an invalid attribute error decodes field and vars", ::invalidAttributeDecodes)
-    check("#28 an internal error decodes its errorId", ::internalErrorDecodes)
+    check("#28 an error the server logged decodes its errorId", ::loggedErrorDecodes)
     check("#84 #87 an embedded action argument encodes and RpcResult<Summary> decodes", ::embeddedActionResultDecodes)
     check("#87 a list of embedded resources decodes into RpcResult<List<Summary>>", ::embeddedListActionResultDecodes)
     check("#87 another resource decodes into RpcResult<Author>, not Book", ::otherResourceActionResultDecodes)

@@ -7,19 +7,20 @@ defmodule AshKotlinMultiplatform.Rpc.RunnerKeyTypeTest do
   Issue #77 through `Runner.run_action/3`: the shape of a parsed map follows
   the request, never the atom table.
 
-  `Ash.Page.page_opts/1` rejects an unknown page option by inspecting the map
-  it was handed (`deps/ash/lib/ash/page/page.ex:16`), so the page error message
-  is the one place a client can read a parsed map's key types back. On `main`
-  that message flipped between `%{limit: 2, some_key: 1}` and
-  `%{:limit => 2, "some_key" => 1}` for the same request, depending on whether
-  anything in the VM had interned `:some_key`.
+  `Ash.Page.page_opts/1` rejects an unknown page option by inspecting what it
+  was handed, so its exception's message shows a parsed map's key types. The
+  client reads a fixed text instead, so these tests serve the action under a
+  domain with `show_raised_errors?`, which sends the exception's own message.
 
   These cases are synchronous: `String.to_atom/1` here would otherwise change
   what a concurrent module sees.
   """
   use ExUnit.Case, async: false
 
+  alias AshKotlinMultiplatform.Manifest
+  alias AshKotlinMultiplatform.Manifest.Entrypoints
   alias AshKotlinMultiplatform.Rpc.Runner
+  alias AshKotlinMultiplatform.Test
 
   defp run(params), do: Runner.run_action(:ash_kotlin_multiplatform, params)
 
@@ -36,13 +37,32 @@ defmodule AshKotlinMultiplatform.Rpc.RunnerKeyTypeTest do
   end
 
   describe "an unknown page key" do
+    setup do
+      original = Application.fetch_env!(:ash_kotlin_multiplatform, :manifest)
+
+      lookup =
+        Test.Manifest
+        |> Manifest.rpc_action_lookup()
+        |> Map.update!("list_authors", fn entrypoint ->
+          put_in(entrypoint.config[Entrypoints.namespace()].domain, Test.RaisedErrorsDomain)
+        end)
+
+      Test.OverrideManifest.put(%{rpc_action_lookup: lookup})
+      Application.put_env(:ash_kotlin_multiplatform, :manifest, Test.OverrideManifest)
+
+      on_exit(fn ->
+        Test.OverrideManifest.clear()
+        Application.put_env(:ash_kotlin_multiplatform, :manifest, original)
+      end)
+    end
+
     test "reaches Ash as a string even when the VM has interned it" do
       _ = String.to_atom("page_key_type_probe")
 
       message = page_error_message("page_key_type_probe")
 
-      assert message =~ ~s("page_key_type_probe" => 1)
-      refute message =~ "page_key_type_probe: 1"
+      assert message =~ ~s({"page_key_type_probe", 1})
+      refute message =~ "{:page_key_type_probe, 1}"
     end
 
     test "reads the same whether or not the VM has interned it" do

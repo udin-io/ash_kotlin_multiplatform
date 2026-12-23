@@ -83,6 +83,9 @@ defmodule AshKotlinMultiplatform.Rpc.RunnerErrorRedactionTest do
       assert error["type"] == "unknown_error"
       assert error["message"] == "Something went wrong"
       assert log =~ "hunter2"
+
+      assert length(Regex.scan(~r/\[(error|warning)\]/, log)) == 1,
+             "logged more than once:\n#{log}"
     end
 
     for action <- ["fault_exit", "fault_throw"] do
@@ -307,23 +310,15 @@ defmodule AshKotlinMultiplatform.Rpc.RunnerErrorRedactionTest do
     end
   end
 
-  # Decision 4 on #123: ash_introspection 0.6.0 words none of these, so the
-  # client gets internal_error until the core names the key.
   describe "a request naming an input key that does not exist" do
-    test "gets internal_error, with no module name, and the log keeps the key" do
-      {response, log} =
-        with_log(fn ->
-          run(%{"action" => "create_fault", "input" => %{"title" => "Fine", "zzqq" => 1}})
-        end)
+    test "gets no_such_input naming the key, with no module name" do
+      response = run(%{"action" => "create_fault", "input" => %{"title" => "Fine", "zzqq" => 1}})
 
       refute Jason.encode!(response) =~ "AshKotlinMultiplatform"
       assert %{"success" => false, "errors" => [error]} = response
-      assert error["type"] == "internal_error"
-      assert error["message"] == "Something went wrong. Unique error id: #{error["errorId"]}"
-      assert log =~ "zzqq"
-
-      assert length(Regex.scan(~r/\[(error|warning)\]/, log)) == 1,
-             "logged more than once:\n#{log}"
+      assert error["type"] == "no_such_input"
+      assert error["message"] == "Unknown input zzqq"
+      assert error["field"] == "zzqq"
     end
   end
 

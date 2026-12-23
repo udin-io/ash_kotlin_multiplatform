@@ -159,8 +159,8 @@ union members, action arguments and returns, calculations, relationships to
 unpublished resources, and a `first` or `list` aggregate's embedded type. The
 one-level attribute walk it replaced found only the first level, and the
 generated Kotlin named classes it never declared (#84). The aggregate route
-needs ash 3.33.6 or later (ash-project/ash#2950); `mix.exs` holds the floor
-there, so `Test.PrivateMeta` gets a class (#100). Enum and sealed classes are
+needs ash 3.33.6 or later (ash-project/ash#2950); the floor in `mix.exs` is
+above it, so `Test.PrivateMeta` gets a class (#100). Enum and sealed classes are
 still collected live, from the public attributes of the RPC resources and of
 those embedded resources. `Swift.Codegen` reads the same list.
 

@@ -7,12 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-This release breaks the RPC error payload (below). After moving to it, run
+## [0.3.0] - 2026-12-23
+
+This is a **breaking** release, and the last one on `ash_introspection`. An app
+now needs Ash 3.42.1 and Elixir 1.17 or later. Error types and some generated
+class names change (below), so generate the client again. After moving to it, run
 `mix ash_kotlin_multiplatform.upgrade <old> <new>` to see what changed —
 `mix igniter.upgrade` alone will not always show it.
 
 ### Changed
 
+- **Breaking: the floors move to Ash 3.42.1 and Elixir 1.17 (#150).** Ash below
+  3.42.1 has published security advisories, and that release needs Elixir 1.17.
+  `ash_phoenix` 2.3.27, `phoenix` 1.8.19, `plug` 1.21.0 and `mint` 1.12.1 are
+  the new floors: each is the version we test on, with no advisory. Ash 3.42 brings Ecto 3.15, whose
+  `validate_length` counts codepoints. This library validates nothing through
+  Ecto; check your own changesets.
+- **Breaking: `ash_introspection` moves to `~> 0.7` (#150).** A client meets
+  these changes:
+  - A `filter`, `sort` or `page` the action cannot use is refused with
+    `filter_not_supported`, `sort_not_supported` or `pagination_not_supported`.
+    The server ignored it before. A generated client never sends one.
+  - An update or destroy of a record the actor's policies hide is `forbidden`.
+    A destroy of a record that does not exist is `not_found`. Such a destroy
+    succeeded before, with no data.
+  - A relationship inside `fields` takes its own `filter`, `sort` and `page`:
+    `{"books": {"fields": ["title"], "sort": "title"}}`. `enable_filter? false`
+    and `enable_sort? false` refuse those too.
+  - A `first` or `list` aggregate over an embedded resource or a union needs a
+    field list.
+  - `not_found`, a bad page option and a bad keyset send fixed texts.
 - **Breaking: error `type` and `shortMessage` values follow the shared core
   (#28).** Every failure now goes through `ash_introspection`'s error protocol,
   the same one the TypeScript client reads. An app matching on the old values
@@ -24,15 +48,16 @@ This release breaks the RPC error payload (below). After moving to it, run
   | required attribute missing | `validation_error` / "Validation failed" | `required` / "Required field" |
   | policy refuses | `forbidden` / "Access denied" | `forbidden` / "Forbidden" |
   | action returns an error term or string, or raises | `validation_error`, or HTTP 500 | `unknown_error` / "Unknown error", "Something went wrong" |
-  | unknown input key, filter field, filter operator or sort field | `validation_error` | `internal_error`, "Something went wrong. Unique error id: …" |
+  | unknown input key | `validation_error` | `no_such_input` / "Unknown input", naming the key |
+  | unknown filter field or sort field | `validation_error` | `no_such_field` / "Unknown field", naming the field |
+  | unknown filter operator | `validation_error` | `no_such_filter_predicate` / "Unknown filter operator", naming the operator |
   | unknown action, missing parameter, identity checks | this library's wording | the core's wording, plus `details.suggestion` |
   | the action ran but its result cannot be formatted or encoded | `unknown_error`, or HTTP 500 | `result_unavailable` / "Result unavailable", with `errorId` |
   | `fields` sent as a string | `field_validation_error` | `invalid_fields_type` |
 
   `message` stays finished text. Each error also carries `vars`, `fields`,
   `path`, `details` and, for `internal_error`, `errorId`. `field` repeats the
-  first of `fields`. The last-but-one row is interim: the core names the key
-  in a later release.
+  first of `fields`.
 
 - **Breaking: error keys follow `output_field_formatter` (#57).** A success
   response's `data` keys already did; an error's did not, so an app on
@@ -51,9 +76,8 @@ This release breaks the RPC error payload (below). After moving to it, run
   the resource's `handle_rpc_error/2` and the domain's `error_handler`, as an
   action's error does (#28). `action_not_found` and a missing `action` name no
   domain, so no handler sees them.
-- Request errors name a resource by its Kotlin type and a type without its
-  module: "Unknown field nope for resource Author", not
-  "…for resource MyApp.Blog.Author" (#28). `details.error` is gone.
+- Request errors name no resource, and a type without its module: "Unknown field
+  nope", not "Unknown field nope for resource MyApp.Blog.Author" (#28, #150). `details.error` is gone.
 
 - `get?`, `not_found_error?`, `enable_filter?` and `enable_sort?` on a
   create, update, destroy or generic action are compile errors: each was
@@ -82,35 +106,13 @@ This release breaks the RPC error payload (below). After moving to it, run
   `Manifest.Transformers.DecorateManifest` calls it while the manifest module
   is compiling.
 
-- The `ash_introspection` floor moves to `~> 0.6` (`ash_introspection#23`
-  stage 5a, PR 8). 0.6.0 is the first release whose four request entry points
-  require a manifest: `Rpc.Pipeline.execute_ash_action/2`,
-  `Rpc.Pipeline.process_result/3`,
+- `Rpc.Pipeline.execute_ash_action/2`, `Rpc.Pipeline.process_result/3`,
   `Rpc.Pipeline.format_output_with_request/3` and
   `Rpc.FieldProcessing.FieldSelector.process/4` raise
-  `AshIntrospection.ManifestError` for a config carrying no `:manifest`, and
-  raise for a resource the manifest carries that
-  `Manifest.Decorator.decorate/3` skipped. Below 0.6.0 both cases fall back to
-  live `Ash.Resource.Info` and say nothing.
-
-  No code in this library changes. `Rpc.Pipeline.request_config/0` has put
-  both keys on all four entry points since the entry above, so every request
-  already sends what 0.6.0 insists on. The suite is 405 tests, 0 failures,
-  unchanged, and the generated Kotlin is byte-identical in both datetime
-  variants.
-
-  Not breaking for a consumer of this library. No public function, argument or
-  return value moves, and an app whose
-  `config :ash_kotlin_multiplatform, manifest:` is set — which code generation
-  has required since 0.2.0 — sees no change. An app with no manifest
-  configured already raised at the entry above rather than answering the
-  request.
-
-  `~> 0.6` subsumes `~> 0.5 and >= 0.5.3`. 0.5.3 is still the release that
-  made the request path read the manifest it is handed, and the first whose
-  `public_relationship/3` answers a private relationship as private when the
-  manifest carries private relationships — which is every manifest this
-  library builds.
+  `AshIntrospection.ManifestError` for a config carrying no `:manifest`
+  (`ash_introspection#23` stage 5a, PR 8). `Rpc.Pipeline.request_config/0`
+  carries it, so only code that calls these functions with its own config
+  changes.
 
 - **Breaking: an enum or union class is named after its resource, not its
   attribute alone (#33).** `TodoStatus`, not `Status`; `TodoContentUnion`,
@@ -122,6 +124,12 @@ This release breaks the RPC error payload (below). After moving to it, run
 
 ### Added
 
+- `mix ash_kotlin_multiplatform.upgrade <from> <to>` (#124), the first
+  upgrade task this library ships. It prints each breaking release's notice
+  to the shell as it runs, rather than through Igniter's notice queue, which
+  ash_introspection #99 measured gets silently dropped under the usual
+  `igniter_new` archive setup. Its first entry, `0.3.0`, is the error-format
+  break above.
 - `get_context/1` on `AshKotlinMultiplatform.Phoenix.Controller`, overridable,
   default `%{}`. Its map reaches the runner as `:context` (#28).
 - `error_handler` and `show_raised_errors?` on the `kotlin_rpc` section (#28).
@@ -216,18 +224,6 @@ This release breaks the RPC error payload (below). After moving to it, run
   action is a failed result instead of an HTTP 500, and so is an error handler
   that returns something other than a map or `nil`. The log line comes before
   any handler runs, so a handler cannot drop it.
-
-- `mint` moves to 1.10.1, fixing EEF-CVE-2026-82672. `mint` is transitive
-  through `finch` (`~> 1.8`); nothing in this library calls `mint` directly.
-
-### Added
-
-- `mix ash_kotlin_multiplatform.upgrade <from> <to>` (#124), the first
-  upgrade task this library ships. It prints each breaking release's notice
-  to the shell as it runs, rather than through Igniter's notice queue, which
-  ash_introspection #99 measured gets silently dropped under the usual
-  `igniter_new` archive setup. Its first entry, `0.3.0`, is the error-format
-  break above.
 
 ## [0.2.0] - 2026-09-18
 
@@ -686,7 +682,8 @@ the generated Phoenix channel client's protocol all change. Read
 - Requires Spark 2.0+
 - Requires Elixir 1.15+
 
-[Unreleased]: https://github.com/udin-io/ash_kotlin_multiplatform/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/udin-io/ash_kotlin_multiplatform/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/udin-io/ash_kotlin_multiplatform/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/udin-io/ash_kotlin_multiplatform/compare/v0.1.3...v0.2.0
 [0.1.3]: https://github.com/udin-io/ash_kotlin_multiplatform/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/udin-io/ash_kotlin_multiplatform/compare/v0.1.1...v0.1.2

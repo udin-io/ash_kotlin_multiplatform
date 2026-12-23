@@ -64,7 +64,7 @@ defmodule Mix.Tasks.AshKotlinMultiplatform.GenRoundtripFixture do
       {"validation_valid", validation_valid()},
       {"validation_invalid", validation_invalid()},
       {"invalid_attribute", invalid_attribute()},
-      {"internal_error", internal_error()},
+      {"logged_error", logged_error()},
       {"embedded_action_result", embedded_action_result()},
       {"embedded_list_action_result", embedded_list_action_result()},
       {"other_resource_action_result", other_resource_action_result()},
@@ -358,11 +358,10 @@ defmodule Mix.Tasks.AshKotlinMultiplatform.GenRoundtripFixture do
     call(%{"action" => "create_fault", "input" => %{"title" => "ab"}})
   end
 
-  # An input key the action does not accept. ash_introspection 0.6.0 has no
-  # `Rpc.Error` impl for `NoSuchInput`, so the core answers `internal_error`
-  # with an error id (decision 4 on #123).
-  defp internal_error do
-    call(%{"action" => "create_fault", "input" => %{"title" => "Fine", "zzqq" => 1}})
+  # An action that runs and returns a malformed vector, which raises while the
+  # server formats it. The reply carries the id of the server's log line.
+  defp logged_error do
+    call(%{"action" => "fault_bad_vector"})
   end
 
   defp call(params), do: Runner.run_action(:ash_kotlin_multiplatform, params)

@@ -49,14 +49,14 @@ defmodule AshKotlinMultiplatform.Rpc.RunnerRequestErrorTest do
   end
 
   describe "a field selection the resource cannot answer" do
-    test "an unknown field names the Kotlin type, not the Elixir module" do
+    test "an unknown field names the field and no resource" do
       response = run(%{"action" => "list_authors", "fields" => ["nope"]})
 
       refute Jason.encode!(response) =~ "AshKotlinMultiplatform"
       assert %{"success" => false, "errors" => [error]} = response
       assert error["type"] == "unknown_field"
-      assert error["message"] == "Unknown field nope for resource Author"
-      assert error["vars"]["resource"] == "Author"
+      assert error["message"] == "Unknown field nope"
+      refute Map.has_key?(error["vars"], "resource")
     end
 
     test "fields sent as a string are refused without echoing an Elixir term" do
@@ -74,7 +74,7 @@ defmodule AshKotlinMultiplatform.Rpc.RunnerRequestErrorTest do
 
       refute Jason.encode!(response) =~ "Ash.Type"
       assert %{"success" => false, "errors" => [error]} = response
-      assert error["message"] == "Cannot select fields from primitive type String"
+      assert error["message"] == "Cannot select fields from primitive type string"
     end
   end
 

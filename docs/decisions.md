@@ -49,15 +49,18 @@ local fix. Issue #48 is one — the runner reaches for the type-blind
 
 ## 2026-09-09 — Raise dependency floors to the newest patched release
 
-`mix.exs` pins `ash ~> 3.33`, `ash_phoenix >= 2.3.25`, `phoenix >= 1.8.9`,
-`plug >= 1.19.5`, each annotated with the CVEs it clears.
+`mix.exs` sets a floor for `ash`, `ash_phoenix`, `phoenix`, `plug` and `mint`,
+each annotated with why. The numbers are only there, so this entry cannot name
+a floor `mix.exs` no longer has (#85). The `ash` floor rose to 3.33.4 for
+EEF-CVE-2026-86338 (#81, PR #82) and is 3.42.1 since 0.3.0 (#150).
 
 Why: a library's floor is what every consumer inherits, so a low floor
 silently permits a vulnerable transitive version in an app that never
 audited it.
 
 Cost: consumers on older Ash cannot upgrade this library without upgrading
-Ash first. Accepted while the package is alpha.
+Ash first. Accepted while the package is alpha. Ash 3.42.1 needs Elixir 1.17,
+so `elixir:` moved with it.
 
 ## 2026-09-09 — Compile the generated Kotlin in CI, and block on it
 
@@ -833,9 +836,7 @@ covers a raise while formatting; the controller covers the encoder refusing
 the result. We did not add an encode check to the runner: it would encode
 every success response twice.
 
-Cost: the wire `type` and `shortMessage` values changed, and an unknown input
-key, filter field, filter operator or sort field answers `internal_error`
-until the core names it (see `risks.md`).
+Cost: the wire `type` and `shortMessage` values changed.
 
 ## 2026-09-28 — The upgrade task prints straight to the shell
 

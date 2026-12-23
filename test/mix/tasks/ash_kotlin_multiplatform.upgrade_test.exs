@@ -44,6 +44,17 @@ defmodule Mix.Tasks.AshKotlinMultiplatform.UpgradeTest do
     assert text =~ "error_id"
   end
 
+  test "the 0.3.0 notice names the versions an app needs and the refused parameters" do
+    upgrade("0.2.0", "0.3.0")
+
+    assert_received {:mix_shell, :info, [text]}
+    assert text =~ "Ash 3.42.1"
+    assert text =~ "Elixir 1.17"
+    assert text =~ "no_such_input"
+    assert text =~ "filter_not_supported"
+    refute text =~ "Unreleased"
+  end
+
   test "prints nothing when the range holds no key" do
     upgrade("0.1.0", "0.2.0")
     refute_received {:mix_shell, :info, _}
